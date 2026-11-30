@@ -11,21 +11,13 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-# Stage 2: Serve static files with nginx
-FROM nginx:alpine
+# Stage 2: Serve static files with nginx, as a non-root user.
+# The unprivileged image has writable cache/pid paths for its user and listens on 8080.
+FROM nginxinc/nginx-unprivileged:1.27-alpine
 
-# Remove default nginx config
-RUN rm /etc/nginx/conf.d/default.conf
-
-# Copy custom nginx config
 COPY nginx.conf /etc/nginx/conf.d/default.conf
-
-# Copy built files from the build stage
 COPY --from=build /app/dist /usr/share/nginx/html
 
-# Switch to non-root nginx user
-USER nginx
-
-EXPOSE 80
+EXPOSE 8080
 
 CMD ["nginx", "-g", "daemon off;"]
