@@ -1,16 +1,18 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { screen, fireEvent } from '@testing-library/react';
 import { ThemeProvider } from './context/ThemeContext';
+import { renderWithProviders, testUser } from './test/utils';
 import App from './App';
 
-function renderApp(initialRoute = '/') {
-  return render(
-    <MemoryRouter initialEntries={[initialRoute]}>
-      <ThemeProvider>
-        <App />
-      </ThemeProvider>
-    </MemoryRouter>
+// Pages fetch data on mount; there is no server in unit tests.
+globalThis.fetch = vi.fn(() => new Promise<Response>(() => {}));
+
+function renderApp(initialRoute = '/', signedIn = true) {
+  return renderWithProviders(
+    <ThemeProvider>
+      <App />
+    </ThemeProvider>,
+    { route: initialRoute, user: signedIn ? testUser : null }
   );
 }
 
@@ -54,12 +56,11 @@ describe('App', () => {
     expect(screen.getByText('Song Library')).toBeInTheDocument();
   });
 
-  it('renders TutorialDetail at /tutorials/:id', () => {
+  it('renders TutorialDetail at /tutorials/:id', async () => {
     renderApp('/tutorials/test-song');
-    // "Library" appears in both nav link and breadcrumb
-    const libraryLinks = screen.getAllByText('Library');
-    expect(libraryLinks.length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    // Lazy-loaded page; "Library" appears in both nav link and breadcrumb
+    expect(await screen.findByText('Loading…', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getAllByText('Library').length).toBeGreaterThanOrEqual(2);
   });
 
   it('renders PlaylistManager placeholder at /playlists', () => {
@@ -77,5 +78,12 @@ describe('App', () => {
     renderApp('/playlists');
     const playlistsLink = screen.getByRole('link', { name: 'Playlists' });
     expect(playlistsLink).toHaveClass('active');
+  });
+
+  it('hides personal navigation and redirects protected pages when signed out', () => {
+    renderApp('/playlists', false);
+    expect(screen.queryByText('Playlists')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Sign In').length).toBeGreaterThan(0);
+    expect(screen.getByText('Welcome Back')).toBeInTheDocument();
   });
 });

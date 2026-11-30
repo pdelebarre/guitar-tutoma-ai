@@ -69,9 +69,22 @@ Open **http://localhost:3000** in your browser.
 
 ```bash
 cp .env.example .env
-# Edit .env with production values
+# Required: set JWT_SECRET (openssl rand -base64 48) and DB_PASSWORD in .env
 docker compose up --build
 ```
+
+The backend refuses to start without `JWT_SECRET`. Serve the app over HTTPS and set
+`AUTH_COOKIE_SECURE=true`; see [docs/security-architecture.md](docs/security-architecture.md).
+
+### Running the tests
+
+| Part | Command |
+|------|---------|
+| Backend | `cd backend && mvn verify` |
+| Frontend | `cd frontend && npm ci && npm run typecheck && npm test` |
+| Search service | `cd backend/scripts && pip install fastapi httpx && python -m unittest test_chroma_service` |
+
+The same checks run in CI on every pull request (`.github/workflows/ci.yml`).
 
 ---
 

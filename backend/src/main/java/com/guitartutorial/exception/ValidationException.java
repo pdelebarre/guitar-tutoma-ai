@@ -1,8 +1,10 @@
 package com.guitartutorial.exception;
 
-public class ValidationException extends RuntimeException {
+import org.springframework.http.HttpStatus;
+
+public class ValidationException extends ApiException {
 
     public ValidationException(String message) {
-        super(message);
+        super(HttpStatus.BAD_REQUEST, message);
     }
 }

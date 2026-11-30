@@ -12,9 +12,21 @@ import type {
   UserDto,
   UserPreference,
   TutorialUploadResponse,
+  ProcessingJob,
+  JobType,
 } from '../types';
 
 // --- Error classes ---
+
+/** Human-readable message from an RFC 9457 problem body (or the legacy `{ error }` body). */
+export function problemMessage(body: unknown): string | undefined {
+  if (body && typeof body === 'object') {
+    const b = body as Record<string, unknown>;
+    if (typeof b.detail === 'string') return b.detail;
+    if (typeof b.error === 'string') return b.error;
+  }
+  return undefined;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -22,12 +34,14 @@ export class ApiError extends Error {
     public statusText: string,
     public body: unknown
   ) {
-    const detail =
-      body && typeof body === 'object' && 'error' in (body as Record<string, unknown>)
-        ? `: ${(body as Record<string, string>).error}`
-        : '';
-    super(`API error ${status}: ${statusText}${detail}`);
+    const detail = problemMessage(body);
+    super(`API error ${status}: ${statusText}${detail ? `: ${detail}` : ''}`);
     this.name = 'ApiError';
+  }
+
+  /** The server's explanation, suitable for showing to the user. */
+  get userMessage(): string {
+    return problemMessage(this.body) ?? this.statusText;
   }
 }
 
@@ -59,33 +73,42 @@ export class ServerError extends ApiError {
   }
 }
 
+/** Best message to show for any error thrown by this module. */
+export function errorMessage(err: unknown, fallback = 'Something went wrong'): string {
+  if (err instanceof ApiError) return err.userMessage;
+  if (err instanceof Error && err.message) return err.message;
+  return fallback;
+}
+
+// --- Session expiry ---
+
+type UnauthorizedListener = () => void;
+let unauthorizedListener: UnauthorizedListener | null = null;
+
+/**
+ * Called whenever the API answers 401, so the auth state can be cleared.
+ * The session itself lives in an httpOnly cookie the app cannot read.
+ */
+export function onUnauthorized(listener: UnauthorizedListener | null): void {
+  unauthorizedListener = listener;
+}
+
 // --- Centralized fetch wrapper ---
 
 /**
- * Handle 401 Unauthorized responses by clearing the stale auth token
- * and redirecting to the auth page.
- *
- * SECURITY: This clears the token from localStorage on any 401 response,
- * preventing the app from continuing to send a stale/invalid token.
- *
- * TODO: Migrate token storage to httpOnly cookies (set by the backend)
- * once the backend Spring Security configuration supports it. This will
- * eliminate XSS-based token exfiltration risks associated with localStorage.
+ * Every request sends the session cookie (same origin) and the X-Requested-With
+ * header, without which the backend ignores the cookie on state-changing requests
+ * (CSRF protection).
  */
-function handleUnauthorized(): void {
-  clearAuthToken();
-  // Only redirect if not already on the auth page
-  if (!window.location.pathname.startsWith('/auth')) {
-    window.location.href = '/auth';
-  }
-}
-
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
+async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const isForm = options.body instanceof FormData;
   const response = await fetch(url, {
     ...options,
+    credentials: 'same-origin',
     headers: {
-      'Content-Type': 'application/json',
-      ...options?.headers,
+      'X-Requested-With': 'XMLHttpRequest',
+      ...(isForm ? {} : { 'Content-Type': 'application/json' }),
+      ...options.headers,
     },
   });
 
@@ -98,488 +121,251 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
     }
 
     if (response.status === 401) {
-      handleUnauthorized();
+      unauthorizedListener?.();
       throw new UnauthorizedError(body);
     }
-    if (response.status === 404) {
-      throw new NotFoundError(body);
-    }
-    if (response.status === 400) {
-      throw new ValidationError(body);
-    }
-    if (response.status >= 500) {
-      throw new ServerError(response.status, body);
-    }
+    if (response.status === 404) throw new NotFoundError(body);
+    if (response.status === 400) throw new ValidationError(body);
+    if (response.status >= 500) throw new ServerError(response.status, body);
     throw new ApiError(response.status, response.statusText, body);
   }
 
-  // Handle 204 No Content
-  if (response.status === 204) {
+  if (response.status === 204 || response.status === 205) {
     return undefined as T;
   }
-
   return response.json() as Promise<T>;
 }
 
+const json = (method: string, data: unknown): RequestInit => ({
+  method,
+  body: JSON.stringify(data),
+});
+
+const enc = encodeURIComponent;
+
 // --- Tutorials ---
 
-export async function listTutorials(): Promise<Tutorial[]> {
+export function listTutorials(): Promise<Tutorial[]> {
   return request<Tutorial[]>('/api/tutorials');
 }
 
-export async function getTutorial(id: string): Promise<Tutorial> {
-  return request<Tutorial>(`/api/tutorials/${encodeURIComponent(id)}`);
+export function getTutorial(id: string): Promise<Tutorial> {
+  return request<Tutorial>(`/api/tutorials/${enc(id)}`);
 }
 
 export function getVideoUrl(tutorialId: string): string {
-  return `/api/tutorials/${encodeURIComponent(tutorialId)}/video`;
+  return `/api/tutorials/${enc(tutorialId)}/video`;
 }
 
 export function getSubtitleUrl(tutorialId: string): string {
-  return `/api/tutorials/${encodeURIComponent(tutorialId)}/subtitle`;
+  return `/api/tutorials/${enc(tutorialId)}/subtitle`;
 }
 
 export function getTablatureUrl(tutorialId: string): string {
-  return `/api/tutorials/${encodeURIComponent(tutorialId)}/tablature`;
+  return `/api/tutorials/${enc(tutorialId)}/tablature`;
+}
+
+/** Creates a tutorial and uploads its files in one request. */
+export function createTutorialWithFiles(
+  tutorialId: string,
+  displayName: string | undefined,
+  videoFile: File,
+  pdfFile?: File
+): Promise<TutorialUploadResponse> {
+  const form = new FormData();
+  form.append('tutorialId', tutorialId);
+  if (displayName) form.append('displayName', displayName);
+  form.append('video', videoFile);
+  if (pdfFile) form.append('pdf', pdfFile);
+  return request<TutorialUploadResponse>('/api/tutorials', { method: 'POST', body: form });
+}
+
+/** Adds or replaces the video and/or PDF of an existing tutorial. */
+export function uploadTutorialFiles(
+  tutorialId: string,
+  videoFile?: File,
+  pdfFile?: File
+): Promise<TutorialUploadResponse> {
+  const form = new FormData();
+  if (videoFile) form.append('video', videoFile);
+  if (pdfFile) form.append('pdf', pdfFile);
+  return request<TutorialUploadResponse>(`/api/tutorials/${enc(tutorialId)}/upload-files`, {
+    method: 'POST',
+    body: form,
+  });
+}
+
+export function getTutorialMetadata(tutorialId: string): Promise<TutorialMetadata> {
+  return request<TutorialMetadata>(`/api/tutorials/${enc(tutorialId)}/metadata`);
+}
+
+export function getJobs(tutorialId: string): Promise<ProcessingJob[]> {
+  return request<ProcessingJob[]>(`/api/tutorials/${enc(tutorialId)}/jobs`);
+}
+
+/** Re-runs subtitle generation or metadata extraction. */
+export function retryJob(tutorialId: string, type: JobType): Promise<ProcessingJob> {
+  return request<ProcessingJob>(`/api/tutorials/${enc(tutorialId)}/jobs/${type.toLowerCase()}`, {
+    method: 'POST',
+  });
+}
+
+export function searchTutorials(query: string, nResults: number = 10): Promise<SearchResponse> {
+  return request<SearchResponse>(`/api/tutorials/search?q=${enc(query)}&n=${nResults}`);
+}
+
+export function getSearchHealth(): Promise<{ chromaService: string; status: string }> {
+  return request('/api/tutorials/search/health');
 }
 
 // --- Comments ---
 
-export async function getComments(tutorialId: string): Promise<Comment[]> {
-  return request<Comment[]>(
-    `/api/tutorials/${encodeURIComponent(tutorialId)}/comments`
-  );
+export function getComments(tutorialId: string): Promise<Comment[]> {
+  return request<Comment[]>(`/api/tutorials/${enc(tutorialId)}/comments`);
 }
 
-export async function createComment(
-  tutorialId: string,
-  text: string
-): Promise<Comment> {
+export async function createComment(tutorialId: string, text: string): Promise<Comment> {
   const sanitized = text.trim();
-  if (!sanitized) {
-    throw new Error('Comment text cannot be empty');
-  }
-  return request<Comment>(
-    `/api/tutorials/${encodeURIComponent(tutorialId)}/comments`,
-    {
-      method: 'POST',
-      body: JSON.stringify({ text: sanitized }),
-    }
-  );
+  if (!sanitized) throw new Error('Comment text cannot be empty');
+  return request<Comment>(`/api/tutorials/${enc(tutorialId)}/comments`, json('POST', { text: sanitized }));
 }
 
-export async function updateComment(
-  tutorialId: string,
-  commentId: number,
-  text: string
-): Promise<Comment> {
+export async function updateComment(tutorialId: string, commentId: number, text: string): Promise<Comment> {
   const sanitized = text.trim();
-  if (!sanitized) {
-    throw new Error('Comment text cannot be empty');
-  }
+  if (!sanitized) throw new Error('Comment text cannot be empty');
   return request<Comment>(
-    `/api/tutorials/${encodeURIComponent(tutorialId)}/comments/${commentId}`,
-    {
-      method: 'PUT',
-      body: JSON.stringify({ text: sanitized }),
-    }
+    `/api/tutorials/${enc(tutorialId)}/comments/${commentId}`,
+    json('PUT', { text: sanitized })
   );
 }
 
-export async function deleteComment(
-  tutorialId: string,
-  commentId: number
-): Promise<void> {
-  return request<void>(
-    `/api/tutorials/${encodeURIComponent(tutorialId)}/comments/${commentId}`,
-    {
-      method: 'DELETE',
-    }
-  );
+export function deleteComment(tutorialId: string, commentId: number): Promise<void> {
+  return request<void>(`/api/tutorials/${enc(tutorialId)}/comments/${commentId}`, { method: 'DELETE' });
 }
 
-// --- Annotations ---
+// --- Annotations (private to the signed-in user) ---
 
-export async function getAnnotations(
-  tutorialId: string
-): Promise<Annotation[]> {
-  return request<Annotation[]>(
-    `/api/tutorials/${encodeURIComponent(tutorialId)}/annotations`
-  );
-}
+export type AnnotationInput = Omit<Annotation, 'id' | 'tutorialId' | 'createdAt'>;
 
-export async function createAnnotation(
-  tutorialId: string,
-  annotation: Omit<Annotation, 'id' | 'tutorialId' | 'createdAt'>
-): Promise<Annotation> {
-  if (annotation.content !== null && annotation.content !== undefined && annotation.content.trim() === '') {
+function checkAnnotation(annotation: AnnotationInput) {
+  if (annotation.content != null && annotation.content.trim() === '') {
     throw new Error('Annotation content cannot be empty');
   }
-  return request<Annotation>(
-    `/api/tutorials/${encodeURIComponent(tutorialId)}/annotations`,
-    {
-      method: 'POST',
-      body: JSON.stringify(annotation),
-    }
-  );
+}
+
+export function getAnnotations(tutorialId: string): Promise<Annotation[]> {
+  return request<Annotation[]>(`/api/tutorials/${enc(tutorialId)}/annotations`);
+}
+
+export async function createAnnotation(tutorialId: string, annotation: AnnotationInput): Promise<Annotation> {
+  checkAnnotation(annotation);
+  return request<Annotation>(`/api/tutorials/${enc(tutorialId)}/annotations`, json('POST', annotation));
 }
 
 export async function updateAnnotation(
   tutorialId: string,
   annotationId: number,
-  annotation: Omit<Annotation, 'id' | 'tutorialId' | 'createdAt'>
+  annotation: AnnotationInput
 ): Promise<Annotation> {
-  if (annotation.content !== null && annotation.content !== undefined && annotation.content.trim() === '') {
-    throw new Error('Annotation content cannot be empty');
-  }
+  checkAnnotation(annotation);
   return request<Annotation>(
-    `/api/tutorials/${encodeURIComponent(tutorialId)}/annotations/${annotationId}`,
-    {
-      method: 'PUT',
-      body: JSON.stringify(annotation),
-    }
+    `/api/tutorials/${enc(tutorialId)}/annotations/${annotationId}`,
+    json('PUT', annotation)
   );
 }
 
-export async function deleteAnnotation(
-  tutorialId: string,
-  annotationId: number
-): Promise<void> {
-  return request<void>(
-    `/api/tutorials/${encodeURIComponent(tutorialId)}/annotations/${annotationId}`,
-    {
-      method: 'DELETE',
-    }
-  );
+export function deleteAnnotation(tutorialId: string, annotationId: number): Promise<void> {
+  return request<void>(`/api/tutorials/${enc(tutorialId)}/annotations/${annotationId}`, { method: 'DELETE' });
 }
 
-// --- Preferences ---
+// --- Per-tutorial preferences (signed-in user) ---
 
-export async function getPreferences(
-  tutorialId: string
-): Promise<Preference> {
-  return request<Preference>(
-    `/api/tutorials/${encodeURIComponent(tutorialId)}/preferences`
-  );
+export function getMyPreferences(): Promise<Preference[]> {
+  return request<Preference[]>('/api/preferences');
 }
 
-export async function updatePreferences(
+export function getPreferences(tutorialId: string): Promise<Preference> {
+  return request<Preference>(`/api/tutorials/${enc(tutorialId)}/preferences`);
+}
+
+export function updatePreferences(
   tutorialId: string,
   preferences: Omit<Preference, 'tutorialId'>
 ): Promise<Preference> {
-  return request<Preference>(
-    `/api/tutorials/${encodeURIComponent(tutorialId)}/preferences`,
-    {
-      method: 'PUT',
-      body: JSON.stringify(preferences),
-    }
-  );
+  return request<Preference>(`/api/tutorials/${enc(tutorialId)}/preferences`, json('PUT', preferences));
 }
 
-// --- Playlists ---
+// --- Playlists (signed-in user) ---
 
-export async function getPlaylists(): Promise<Playlist[]> {
+export function getPlaylists(): Promise<Playlist[]> {
   return request<Playlist[]>('/api/playlists');
 }
 
 export async function createPlaylist(name: string): Promise<Playlist> {
   const sanitized = name.trim();
-  if (!sanitized) {
-    throw new Error('Playlist name cannot be empty');
-  }
-  return request<Playlist>('/api/playlists', {
-    method: 'POST',
-    body: JSON.stringify({ name: sanitized }),
-  });
+  if (!sanitized) throw new Error('Playlist name cannot be empty');
+  return request<Playlist>('/api/playlists', json('POST', { name: sanitized }));
 }
 
-export async function getPlaylist(id: number): Promise<Playlist> {
+export function getPlaylist(id: number): Promise<Playlist> {
   return request<Playlist>(`/api/playlists/${id}`);
 }
 
-export async function updatePlaylistName(
-  id: number,
-  name: string
-): Promise<Playlist> {
-  return request<Playlist>(`/api/playlists/${id}`, {
-    method: 'PUT',
-    body: JSON.stringify({ name }),
-  });
+export function updatePlaylistName(id: number, name: string): Promise<Playlist> {
+  return request<Playlist>(`/api/playlists/${id}`, json('PUT', { name }));
 }
 
-export async function deletePlaylist(id: number): Promise<void> {
-  return request<void>(`/api/playlists/${id}`, {
-    method: 'DELETE',
-  });
+export function deletePlaylist(id: number): Promise<void> {
+  return request<void>(`/api/playlists/${id}`, { method: 'DELETE' });
 }
 
-export async function addTutorialToPlaylist(
-  playlistId: number,
-  tutorialId: string
-): Promise<void> {
-  return request<void>(`/api/playlists/${playlistId}/tutorials`, {
-    method: 'POST',
-    body: JSON.stringify({ tutorialId }),
-  });
+export function addTutorialToPlaylist(playlistId: number, tutorialId: string): Promise<Playlist> {
+  return request<Playlist>(`/api/playlists/${playlistId}/tutorials`, json('POST', { tutorialId }));
 }
 
-export async function reorderPlaylistTutorials(
-  playlistId: number,
-  tutorialIds: string[]
-): Promise<void> {
-  return request<void>(`/api/playlists/${playlistId}/tutorials`, {
-    method: 'PUT',
-    body: JSON.stringify({ tutorialIds }),
-  });
+export function reorderPlaylistTutorials(playlistId: number, tutorialIds: string[]): Promise<Playlist> {
+  return request<Playlist>(`/api/playlists/${playlistId}/tutorials`, json('PUT', { tutorialIds }));
 }
 
-export async function removeTutorialFromPlaylist(
-  playlistId: number,
-  tutorialId: string
-): Promise<void> {
-  return request<void>(
-    `/api/playlists/${playlistId}/tutorials/${encodeURIComponent(tutorialId)}`,
-    {
-      method: 'DELETE',
-    }
-  );
-}
-
-// --- PDF Upload & Metadata ---
-
-/**
- * Upload a PDF tablature file for a tutorial and trigger metadata extraction.
- * POST /api/tutorials/{id}/pdf
- */
-export async function uploadPdf(
-  tutorialId: string,
-  file: File
-): Promise<TutorialMetadata> {
-  const formData = new FormData();
-  formData.append('file', file);
-
-  const response = await fetch(
-    `/api/tutorials/${encodeURIComponent(tutorialId)}/pdf`,
-    {
-      method: 'POST',
-      body: formData,
-    }
-  );
-
-  if (!response.ok) {
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch {
-      body = { error: response.statusText };
-    }
-    if (response.status === 400) throw new ValidationError(body);
-    if (response.status >= 500) throw new ServerError(response.status, body);
-    throw new ApiError(response.status, response.statusText, body);
-  }
-
-  return response.json() as Promise<TutorialMetadata>;
-}
-
-/**
- * Get extracted metadata for a tutorial.
- * GET /api/tutorials/{id}/metadata
- */
-export async function getTutorialMetadata(
-  tutorialId: string
-): Promise<TutorialMetadata> {
-  return request<TutorialMetadata>(
-    `/api/tutorials/${encodeURIComponent(tutorialId)}/metadata`
-  );
-}
-
-/**
- * Search across all indexed tutorials using semantic search.
- * GET /api/tutorials/search?q=query&n=10
- */
-export async function searchTutorials(
-  query: string,
-  nResults: number = 10
-): Promise<SearchResponse> {
-  return request<SearchResponse>(
-    `/api/tutorials/search?q=${encodeURIComponent(query)}&n=${nResults}`
-  );
-}
-
-/**
- * Check ChromaDB service health.
- * GET /api/tutorials/search/health
- */
-export async function getSearchHealth(): Promise<{
-  chromaService: string;
-  status: string;
-}> {
-  return request<{ chromaService: string; status: string }>(
-    '/api/tutorials/search/health'
-  );
+export function removeTutorialFromPlaylist(playlistId: number, tutorialId: string): Promise<void> {
+  return request<void>(`/api/playlists/${playlistId}/tutorials/${enc(tutorialId)}`, { method: 'DELETE' });
 }
 
 // --- Auth ---
+// The session token is kept by the browser in an httpOnly cookie set by the server;
+// it is never stored where scripts could read it.
 
-/**
- * Get the Authorization headers with the stored JWT token.
- *
- * SECURITY NOTE: Storing the auth token in localStorage exposes it to XSS
- * attacks — any injected script can read `localStorage` and exfiltrate the
- * token. This is a known limitation of the current SPA architecture.
- *
- * TODO: Migrate to httpOnly cookies set by the backend (Spring Security).
- * httpOnly cookies are not accessible via JavaScript, which eliminates the
- * XSS token exfiltration vector. The backend authentication rewrite has
- * already been completed to support this migration.
- */
-function getAuthHeaders(): Record<string, string> {
-  const token = localStorage.getItem('auth_token');
-  if (token) {
-    return { Authorization: `Bearer ${token}` };
-  }
-  return {};
+export function register(data: RegisterRequest): Promise<AuthResponse> {
+  return request<AuthResponse>('/api/auth/register', json('POST', data));
 }
 
-export async function register(data: RegisterRequest): Promise<AuthResponse> {
-  return request<AuthResponse>('/api/auth/register', {
-    method: 'POST',
-    body: JSON.stringify(data),
+export function login(data: LoginRequest): Promise<AuthResponse> {
+  return request<AuthResponse>('/api/auth/login', json('POST', data));
+}
+
+export function logout(): Promise<void> {
+  return request<void>('/api/auth/logout', { method: 'POST' });
+}
+
+/** The signed-in user, or null when there is no valid session. */
+export async function getCurrentUser(): Promise<UserDto | null> {
+  const response = await fetch('/api/auth/me', {
+    credentials: 'same-origin',
+    headers: { 'X-Requested-With': 'XMLHttpRequest' },
   });
-}
-
-export async function login(data: LoginRequest): Promise<AuthResponse> {
-  return request<AuthResponse>('/api/auth/login', {
-    method: 'POST',
-    body: JSON.stringify(data),
-  });
-}
-
-export async function getCurrentUser(): Promise<UserDto> {
-  return request<UserDto>('/api/auth/me', {
-    headers: getAuthHeaders(),
-  });
-}
-
-export function isAuthenticated(): boolean {
-  return localStorage.getItem('auth_token') !== null;
-}
-
-export function getAuthToken(): string | null {
-  return localStorage.getItem('auth_token');
-}
-
-export function setAuthToken(token: string): void {
-  localStorage.setItem('auth_token', token);
-}
-
-export function clearAuthToken(): void {
-  localStorage.removeItem('auth_token');
+  if (response.status === 401) return null;
+  if (!response.ok) throw new ApiError(response.status, response.statusText, null);
+  return response.json() as Promise<UserDto>;
 }
 
 // --- User Preferences ---
 
-export async function getUserPreferences(): Promise<UserPreference> {
-  return request<UserPreference>('/api/user/preferences', {
-    headers: getAuthHeaders(),
-  });
+export function getUserPreferences(): Promise<UserPreference> {
+  return request<UserPreference>('/api/user/preferences');
 }
 
-export async function updateUserPreferences(
+export function updateUserPreferences(
   data: Partial<Omit<UserPreference, 'userId' | 'updatedAt'>>
 ): Promise<UserPreference> {
-  return request<UserPreference>('/api/user/preferences', {
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getAuthHeaders(),
-    },
-    body: JSON.stringify(data),
-  });
-}
-
-// --- Tutorial Upload ---
-
-/**
- * Create a new tutorial directory.
- * POST /api/tutorials/create
- */
-export async function createTutorial(
-  tutorialId: string,
-  displayName?: string
-): Promise<{ tutorialId: string; displayName: string; message: string }> {
-  const params = new URLSearchParams();
-  params.append('tutorialId', tutorialId);
-  if (displayName) params.append('displayName', displayName);
-
-  const response = await fetch(
-    `/api/tutorials/create?${params.toString()}`,
-    {
-      method: 'POST',
-      headers: {
-        ...getAuthHeaders(),
-      },
-    }
-  );
-
-  if (!response.ok) {
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch {
-      body = { error: response.statusText };
-    }
-    if (response.status === 401) {
-      handleUnauthorized();
-      throw new UnauthorizedError(body);
-    }
-    if (response.status === 400) throw new ValidationError(body);
-    if (response.status >= 500) throw new ServerError(response.status, body);
-    throw new ApiError(response.status, response.statusText, body);
-  }
-
-  return response.json();
-}
-
-/**
- * Upload video and/or PDF files to an existing tutorial.
- * POST /api/tutorials/{tutorialId}/upload-files
- */
-export async function uploadTutorialFiles(
-  tutorialId: string,
-  videoFile?: File,
-  pdfFile?: File
-): Promise<TutorialUploadResponse> {
-  const formData = new FormData();
-  if (videoFile) formData.append('video', videoFile);
-  if (pdfFile) formData.append('pdf', pdfFile);
-
-  const response = await fetch(
-    `/api/tutorials/${encodeURIComponent(tutorialId)}/upload-files`,
-    {
-      method: 'POST',
-      headers: {
-        ...getAuthHeaders(),
-      },
-      body: formData,
-    }
-  );
-
-  if (!response.ok) {
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch {
-      body = { error: response.statusText };
-    }
-    if (response.status === 401) {
-      handleUnauthorized();
-      throw new UnauthorizedError(body);
-    }
-    if (response.status === 400) throw new ValidationError(body);
-    if (response.status >= 500) throw new ServerError(response.status, body);
-    throw new ApiError(response.status, response.statusText, body);
-  }
-
-  return response.json();
+  return request<UserPreference>('/api/user/preferences', json('PUT', data));
 }

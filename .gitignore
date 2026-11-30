@@ -1,0 +1,22 @@
+# OS / editor
+.DS_Store
+.idea/
+*.swp
+
+# Local configuration (copy from .env.example)
+.env
+
+# Build and test output
+frontend/coverage/
+frontend/dist/
+*.tsbuildinfo
+backend/target/
+
+# Xcode
+ios/Build *.txt
+ios/**/xcuserdata/
+ios/DerivedData/
+
+# Python
+__pycache__/
+*.pyc

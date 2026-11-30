@@ -1,17 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  getUserPreferences,
-  updateUserPreferences,
-  isAuthenticated,
-  clearAuthToken,
-} from '../services/api';
-import type { UserPreference } from '../types';
+import { getUserPreferences, updateUserPreferences, errorMessage } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import './UserPreferencesPage.css';
 
 export default function UserPreferencesPage() {
   const navigate = useNavigate();
-  const [preferences, setPreferences] = useState<UserPreference | null>(null);
+  const { logout } = useAuth();
   const [theme, setTheme] = useState('light');
   const [difficultyFilter, setDifficultyFilter] = useState('All');
   const [sortDirection, setSortDirection] = useState('asc');
@@ -22,11 +17,7 @@ export default function UserPreferencesPage() {
   const [success, setSuccess] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isAuthenticated()) {
-      navigate('/auth');
-      return;
-    }
-
+    // Only reachable when signed in (see ProtectedRoute)
     let cancelled = false;
 
     async function fetch() {
@@ -34,7 +25,6 @@ export default function UserPreferencesPage() {
         setLoading(true);
         const prefs = await getUserPreferences();
         if (!cancelled) {
-          setPreferences(prefs);
           setTheme(prefs.theme || 'light');
           setDifficultyFilter(prefs.defaultDifficultyFilter || 'All');
           setSortDirection(prefs.defaultSortDirection || 'asc');
@@ -53,7 +43,7 @@ export default function UserPreferencesPage() {
 
     fetch();
     return () => { cancelled = true; };
-  }, [navigate]);
+  }, []);
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -70,19 +60,14 @@ export default function UserPreferencesPage() {
       });
       setSuccess('Preferences saved!');
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError('Failed to save preferences');
-      }
+      setError(errorMessage(err, 'Failed to save preferences'));
     } finally {
       setSaving(false);
     }
   }
 
   function handleSignOut() {
-    clearAuthToken();
-    navigate('/');
+    logout().finally(() => navigate('/'));
   }
 
   if (loading) {

@@ -14,7 +14,7 @@ struct RegisterView: View {
 
     private var isValid: Bool {
         !username.isEmpty && !email.isEmpty && !password.isEmpty
-            && password == confirmPassword && password.count >= 6
+            && password == confirmPassword && password.count >= 8
     }
 
     var body: some View {
@@ -37,7 +37,7 @@ struct RegisterView: View {
                 }
 
                 Section("Password") {
-                    SecureField("Password (min 6 characters)", text: $password)
+                    SecureField("Password (min 8 characters)", text: $password)
                         .textContentType(.newPassword)
 
                     SecureField("Confirm Password", text: $confirmPassword)

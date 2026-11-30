@@ -6,12 +6,13 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest --run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "typecheck": "tsc -b"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.62.8",
     "file-saver": "^2.0.5",
     "pdf-lib": "^1.17.1",
     "react": "^18.3.1",

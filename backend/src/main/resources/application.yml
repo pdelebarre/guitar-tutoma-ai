@@ -1,52 +1,80 @@
+spring:
+  application:
+    name: guitar-tutorial-manager
+  servlet:
+    multipart:
+      # Must be at least upload.max-video-size + upload.max-pdf-size
+      max-file-size: ${MAX_UPLOAD_FILE_SIZE:500MB}
+      max-request-size: ${MAX_UPLOAD_REQUEST_SIZE:560MB}
+  jpa:
+    # The schema is owned by Flyway (src/main/resources/db/migration).
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+  flyway:
+    # Databases created before Flyway existed: run V1 (a no-op there) and the later migrations.
+    baseline-on-migrate: true
+    baseline-version: 0
+
 server:
   error:
     include-stacktrace: never
     include-message: never
     include-binding-errors: never
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
 scripts:
-  # Directory containing Python scripts (generate_subtitles.py, extract_metadata.py)
+  # Directory containing the Python helper scripts
   directory: ${SCRIPTS_DIR:scripts}
 
 tutorials:
   directory: ${TUTORIALS_DIR:./tutorials}
+  # How often to pick up tutorials added to (or removed from) the directory by hand
+  rescan-interval-ms: ${TUTORIALS_RESCAN_INTERVAL_MS:300000}
 
 upload:
-  # Max file size for video uploads (500MB)
   max-video-size: ${MAX_VIDEO_SIZE:524288000}
-  # Max file size for PDF uploads (50MB)
   max-pdf-size: ${MAX_PDF_SIZE:52428800}
-  # Allowed video extensions
   video-extensions: ${VIDEO_EXTENSIONS:mp4,mkv,webm,avi,mov}
+
+jobs:
+  # Whisper and Ollama are heavy: by default run one job at a time
+  concurrency: ${JOBS_CONCURRENCY:1}
+  queue-capacity: ${JOBS_QUEUE_CAPACITY:100}
 
 subtitles:
   # Faster-Whisper model size: tiny, base, small, medium, large-v3
   model-size: ${SUBTITLE_MODEL_SIZE:base}
-  # Language code for transcription
   language: ${SUBTITLE_LANGUAGE:en}
+  timeout-minutes: ${SUBTITLE_TIMEOUT_MINUTES:30}
 
 ollama:
-  # Ollama server URL
   url: ${OLLAMA_URL:http://localhost:11434}
-  # Model to use for metadata extraction
   model: ${OLLAMA_MODEL:mistral}
+  timeout-seconds: ${OLLAMA_TIMEOUT_SECONDS:600}
 
 chroma:
   service:
-    # ChromaDB HTTP service URL
     url: ${CHROMA_SERVICE_URL:http://localhost:8001}
-
-spring:
-  servlet:
-    multipart:
-      max-file-size: 500MB
-      max-request-size: 500MB
-  jpa:
-    hibernate:
-      ddl-auto: update
-    open-in-view: false
 
 app:
   jwt:
-    secret: ${JWT_SECRET:a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2}
-    expiration-ms: ${JWT_EXPIRATION_MS:2592000000}
+    # Required. Base64, at least 32 bytes: `openssl rand -base64 48`. There is no default.
+    secret: ${JWT_SECRET:}
+    expiration-ms: ${JWT_EXPIRATION_MS:604800000} # 7 days
+  auth-cookie:
+    name: auth_token
+    # Set to true when the app is served over HTTPS
+    secure: ${AUTH_COOKIE_SECURE:false}
+  cors:
+    # Only needed when the web app is served from a different origin than the API
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}

@@ -170,7 +170,7 @@ sequenceDiagram
   participant Whisper
 
   User->>Frontend: Upload video + PDF
-  Frontend->>Backend: POST /api/tutorials/create + upload files
+  Frontend->>Backend: POST /api/tutorials (multipart: video + PDF)
   Backend->>Filesystem: Save video & PDF files
   Backend-->>Frontend: TutorialUploadResponse
 
@@ -259,10 +259,11 @@ All services are defined in [`docker-compose.yml`](../docker-compose.yml:1) (pro
 
 ## 6. Security Architecture
 
-- **Authentication**: Token-based (Bearer token) via [`AuthController`](../backend/src/main/java/com/guitartutorial/controller/AuthController.java:23)
-- **Password storage**: Hashed (handled by [`UserService`](../backend/src/main/java/com/guitartutorial/service/UserService.java:1))
-- **Protected endpoints**: Tutorial creation, user preferences require valid token
-- **Public endpoints**: Tutorial listing, video streaming, PDF serving, search
+- **Authentication**: JWT. The web app keeps it in an httpOnly cookie (with a CSRF header check); the iOS app sends it as a Bearer token. See [security-architecture.md](security-architecture.md).
+- **Password storage**: BCrypt (in [`UserService`](../backend/src/main/java/com/guitartutorial/service/UserService.java))
+- **Ownership**: comments are public but only their author can change them; annotations, playlists and preferences are private to each user
+- **Public endpoints**: tutorial listing, video streaming, PDF serving, comments (read), search
+- **Files**: every path goes through [`TutorialStorage`](../backend/src/main/java/com/guitartutorial/storage/TutorialStorage.java), which validates IDs and file names
 - **iOS**: Token stored in Keychain via [`KeychainManager`](../ios/GuitarTutorial/Services/KeychainManager.swift:1)
 
 ---
@@ -277,3 +278,19 @@ All services are defined in [`docker-compose.yml`](../docker-compose.yml:1) (pro
 | **H2 for dev, PostgreSQL for prod** | Zero-config local development; robust production storage |
 | **Chunked video streaming** | 1MB chunks enable seeking and reduce memory pressure |
 | **Async subtitle generation** | Videos can play immediately; subtitles appear when ready |
+
+---
+
+## Background jobs and the tutorial catalogue
+
+- **Catalogue.** Tutorials are rows in the `tutorial` table, kept in sync with the tutorials directory by
+  [`TutorialCatalogService`](../backend/src/main/java/com/guitartutorial/service/TutorialCatalogService.java)
+  at startup, every few minutes (for files copied in by hand) and after each upload. Comments, annotations,
+  playlists, preferences, metadata and jobs reference it with foreign keys.
+- **Jobs.** Subtitle generation (Faster-Whisper) and metadata extraction (Ollama) are rows in `processing_job`,
+  run by [`JobService`](../backend/src/main/java/com/guitartutorial/service/JobService.java) on a dedicated,
+  bounded thread pool (one job at a time by default) with timeouts. Their state is mirrored on the tutorial
+  (`subtitleStatus`, `metadataStatus`) for clients to poll; failures are kept until a user retries; jobs
+  interrupted by a restart are re-queued.
+- **Schema.** Managed by Flyway (`backend/src/main/resources/db/migration`); Hibernate only validates it.
+

@@ -1,24 +1,24 @@
-import { useState, useCallback, useEffect } from 'react';
-import { Routes, Route, NavLink, Link, useLocation } from 'react-router-dom';
+import { useState, useCallback, useEffect, lazy, Suspense } from 'react';
+import { Routes, Route, NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useTheme } from './context/ThemeContext';
+import { useAuth } from './context/AuthContext';
+import ProtectedRoute from './components/ProtectedRoute';
 import SongLibrary from './pages/SongLibrary';
-import TutorialDetail from './pages/TutorialDetail';
 import PlaylistManager from './pages/PlaylistManager';
 import AuthPage from './pages/AuthPage';
 import UserPreferencesPage from './pages/UserPreferencesPage';
-import { isAuthenticated, clearAuthToken } from './services/api';
+
+// The tutorial page pulls in the PDF viewer and PDF writer; load them only when needed.
+const TutorialDetail = lazy(() => import('./pages/TutorialDetail'));
 import './App.css';
 
 function App() {
   const { theme, toggleTheme } = useTheme();
   const location = useLocation();
-  const [loggedIn, setLoggedIn] = useState(isAuthenticated());
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
+  const loggedIn = user !== null;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  // Keep loggedIn in sync with localStorage when route changes
-  useEffect(() => {
-    setLoggedIn(isAuthenticated());
-  }, [location]);
 
   // Close mobile menu on route change
   useEffect(() => {
@@ -26,10 +26,9 @@ function App() {
   }, [location]);
 
   const handleSignOut = useCallback(() => {
-    clearAuthToken();
-    setLoggedIn(false);
     setMobileMenuOpen(false);
-  }, []);
+    logout().finally(() => navigate('/'));
+  }, [logout, navigate]);
 
   // Close mobile menu on Escape key
   useEffect(() => {
@@ -58,9 +57,11 @@ function App() {
               <NavLink to="/" end className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
                 Library
               </NavLink>
-              <NavLink to="/playlists" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
-                Playlists
-              </NavLink>
+              {loggedIn && (
+                <NavLink to="/playlists" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
+                  Playlists
+                </NavLink>
+              )}
               {loggedIn && (
                 <NavLink to="/preferences" className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}>
                   Preferences
@@ -115,9 +116,11 @@ function App() {
         <NavLink to="/" end className={({ isActive }) => `mobile-nav__link${isActive ? ' active' : ''}`} onClick={() => setMobileMenuOpen(false)}>
           📚 Library
         </NavLink>
-        <NavLink to="/playlists" className={({ isActive }) => `mobile-nav__link${isActive ? ' active' : ''}`} onClick={() => setMobileMenuOpen(false)}>
-          📋 Playlists
-        </NavLink>
+        {loggedIn && (
+          <NavLink to="/playlists" className={({ isActive }) => `mobile-nav__link${isActive ? ' active' : ''}`} onClick={() => setMobileMenuOpen(false)}>
+            📋 Playlists
+          </NavLink>
+        )}
         {loggedIn && (
           <NavLink to="/preferences" className={({ isActive }) => `mobile-nav__link${isActive ? ' active' : ''}`} onClick={() => setMobileMenuOpen(false)}>
             ⚙️ Preferences
@@ -138,10 +141,17 @@ function App() {
       <main className="app-main">
         <Routes>
           <Route path="/" element={<SongLibrary />} />
-          <Route path="/tutorials/:id" element={<TutorialDetail />} />
-          <Route path="/playlists" element={<PlaylistManager />} />
+          <Route
+            path="/tutorials/:id"
+            element={
+              <Suspense fallback={<div className="page" role="status" aria-label="Loading" />}>
+                <TutorialDetail />
+              </Suspense>
+            }
+          />
+          <Route path="/playlists" element={<ProtectedRoute><PlaylistManager /></ProtectedRoute>} />
           <Route path="/auth" element={<AuthPage />} />
-          <Route path="/preferences" element={<UserPreferencesPage />} />
+          <Route path="/preferences" element={<ProtectedRoute><UserPreferencesPage /></ProtectedRoute>} />
         </Routes>
       </main>
     </div>

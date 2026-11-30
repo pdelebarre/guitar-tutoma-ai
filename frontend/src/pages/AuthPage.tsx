@@ -1,13 +1,16 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { register, login, setAuthToken } from '../services/api';
-import type { AuthResponse } from '../types';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { errorMessage } from '../services/api';
 import './AuthPage.css';
 
 type AuthMode = 'login' | 'register';
 
 export default function AuthPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { login, register } = useAuth();
+  const redirectTo = (location.state as { from?: string } | null)?.from ?? '/';
   const [mode, setMode] = useState<AuthMode>('login');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -23,12 +26,10 @@ export default function AuthPage() {
     setLoading(true);
 
     try {
-      let response: AuthResponse;
-
       if (mode === 'login') {
-        response = await login({ username, password });
+        await login({ username, password });
       } else {
-        response = await register({
+        await register({
           username,
           email,
           password,
@@ -36,19 +37,11 @@ export default function AuthPage() {
         });
       }
 
-      setAuthToken(response.token);
       setSuccess(true);
-
-      // Redirect to home after a brief delay
-      setTimeout(() => {
-        navigate('/');
-      }, 1000);
+      // Redirect after a brief confirmation
+      setTimeout(() => navigate(redirectTo, { replace: true }), 1000);
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError('An unexpected error occurred');
-      }
+      setError(errorMessage(err, 'An unexpected error occurred'));
     } finally {
       setLoading(false);
     }
@@ -68,7 +61,7 @@ export default function AuthPage() {
           <h3>
             {mode === 'login' ? 'Logged in successfully!' : 'Account created!'}
           </h3>
-          <p>Redirecting to the library…</p>
+          <p>Redirecting…</p>
         </div>
       </div>
     );
@@ -151,7 +144,7 @@ export default function AuthPage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
-            minLength={6}
+            minLength={mode === 'register' ? 8 : undefined}
             placeholder="Your password"
             autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
           />

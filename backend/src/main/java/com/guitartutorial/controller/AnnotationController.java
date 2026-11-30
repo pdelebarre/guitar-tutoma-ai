@@ -2,10 +2,10 @@ package com.guitartutorial.controller;
 
 import com.guitartutorial.dto.AnnotationDto;
 import com.guitartutorial.dto.CreateAnnotationRequest;
+import com.guitartutorial.security.CurrentUserId;
 import com.guitartutorial.service.AnnotationService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -13,10 +13,12 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
+/** The signed-in user's own annotations on a tutorial's PDF. */
 @RestController
 @RequestMapping("/api/tutorials/{tutorialId}/annotations")
 public class AnnotationController {
@@ -28,33 +30,29 @@ public class AnnotationController {
     }
 
     @GetMapping
-    public ResponseEntity<List<AnnotationDto>> getAnnotations(@PathVariable String tutorialId) {
-        List<AnnotationDto> annotations = annotationService.getByTutorialId(tutorialId);
-        return ResponseEntity.ok(annotations);
+    public List<AnnotationDto> list(@PathVariable String tutorialId, @CurrentUserId Long userId) {
+        return annotationService.list(tutorialId, userId);
     }
 
     @PostMapping
-    public ResponseEntity<AnnotationDto> createAnnotation(
-            @PathVariable String tutorialId,
-            @Valid @RequestBody CreateAnnotationRequest request) {
-        AnnotationDto created = annotationService.create(tutorialId, request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    @ResponseStatus(HttpStatus.CREATED)
+    public AnnotationDto create(@PathVariable String tutorialId,
+                                @Valid @RequestBody CreateAnnotationRequest request,
+                                @CurrentUserId Long userId) {
+        return annotationService.create(tutorialId, request, userId);
     }
 
     @PutMapping("/{annotationId}")
-    public ResponseEntity<AnnotationDto> updateAnnotation(
-            @PathVariable String tutorialId,
-            @PathVariable Long annotationId,
-            @Valid @RequestBody CreateAnnotationRequest request) {
-        AnnotationDto updated = annotationService.update(annotationId, request);
-        return ResponseEntity.ok(updated);
+    public AnnotationDto update(@PathVariable String tutorialId, @PathVariable Long annotationId,
+                                @Valid @RequestBody CreateAnnotationRequest request,
+                                @CurrentUserId Long userId) {
+        return annotationService.update(tutorialId, annotationId, request, userId);
     }
 
     @DeleteMapping("/{annotationId}")
-    public ResponseEntity<Void> deleteAnnotation(
-            @PathVariable String tutorialId,
-            @PathVariable Long annotationId) {
-        annotationService.delete(annotationId);
-        return ResponseEntity.noContent().build();
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable String tutorialId, @PathVariable Long annotationId,
+                       @CurrentUserId Long userId) {
+        annotationService.delete(tutorialId, annotationId, userId);
     }
 }

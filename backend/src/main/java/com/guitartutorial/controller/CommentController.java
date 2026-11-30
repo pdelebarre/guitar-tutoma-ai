@@ -2,10 +2,10 @@ package com.guitartutorial.controller;
 
 import com.guitartutorial.dto.CommentDto;
 import com.guitartutorial.dto.CreateCommentRequest;
+import com.guitartutorial.security.CurrentUserId;
 import com.guitartutorial.service.CommentService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -28,33 +29,30 @@ public class CommentController {
     }
 
     @GetMapping
-    public ResponseEntity<List<CommentDto>> getComments(@PathVariable String tutorialId) {
-        List<CommentDto> comments = commentService.getByTutorialId(tutorialId);
-        return ResponseEntity.ok(comments);
+    public List<CommentDto> list(@PathVariable String tutorialId,
+                                 @CurrentUserId(required = false) Long userId) {
+        return commentService.list(tutorialId, userId);
     }
 
     @PostMapping
-    public ResponseEntity<CommentDto> createComment(
-            @PathVariable String tutorialId,
-            @Valid @RequestBody CreateCommentRequest request) {
-        CommentDto created = commentService.create(tutorialId, request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    @ResponseStatus(HttpStatus.CREATED)
+    public CommentDto create(@PathVariable String tutorialId,
+                             @Valid @RequestBody CreateCommentRequest request,
+                             @CurrentUserId Long userId) {
+        return commentService.create(tutorialId, request.text(), userId);
     }
 
     @PutMapping("/{commentId}")
-    public ResponseEntity<CommentDto> updateComment(
-            @PathVariable String tutorialId,
-            @PathVariable Long commentId,
-            @Valid @RequestBody CreateCommentRequest request) {
-        CommentDto updated = commentService.update(commentId, request);
-        return ResponseEntity.ok(updated);
+    public CommentDto update(@PathVariable String tutorialId, @PathVariable Long commentId,
+                             @Valid @RequestBody CreateCommentRequest request,
+                             @CurrentUserId Long userId) {
+        return commentService.update(tutorialId, commentId, request.text(), userId);
     }
 
     @DeleteMapping("/{commentId}")
-    public ResponseEntity<Void> deleteComment(
-            @PathVariable String tutorialId,
-            @PathVariable Long commentId) {
-        commentService.delete(commentId);
-        return ResponseEntity.noContent().build();
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable String tutorialId, @PathVariable Long commentId,
+                       @CurrentUserId Long userId) {
+        commentService.delete(tutorialId, commentId, userId);
     }
 }

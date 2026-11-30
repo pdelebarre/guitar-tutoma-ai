@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Route, Routes } from 'react-router-dom';
+import { renderWithProviders, testUser } from '../test/utils';
 import TutorialDetail from './TutorialDetail';
 import type { Tutorial } from '../types';
 
@@ -40,13 +41,17 @@ vi.mock('../components/PreferencePanel', () => ({
 
 // Mock the API module - return a never-resolving promise by default
 // so that tests that don't explicitly mock still show loading state
-vi.mock('../services/api', () => ({
+vi.mock('../services/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/api')>()),
   getTutorial: vi.fn().mockReturnValue(new Promise(() => {})),
+  getTutorialMetadata: vi.fn().mockResolvedValue(null),
+  retryJob: vi.fn(),
 }));
 
-import { getTutorial } from '../services/api';
+import { getTutorial, retryJob } from '../services/api';
 
 const mockGetTutorial = vi.mocked(getTutorial);
+const mockRetryJob = vi.mocked(retryJob);
 
 const sampleTutorial: Tutorial = {
   id: 'stairway-to-heaven',
@@ -54,6 +59,8 @@ const sampleTutorial: Tutorial = {
   videoFilename: 'stairway.mp4',
   hasSubtitle: true,
   hasTablature: true,
+  subtitleStatus: 'READY',
+  metadataStatus: 'NONE',
 };
 
 const tutorialNoTablature: Tutorial = {
@@ -65,12 +72,11 @@ const tutorialNoTablature: Tutorial = {
 };
 
 function renderTutorialDetail(id = 'stairway-to-heaven') {
-  return render(
-    <MemoryRouter initialEntries={[`/tutorials/${id}`]}>
-      <Routes>
-        <Route path="/tutorials/:id" element={<TutorialDetail />} />
-      </Routes>
-    </MemoryRouter>
+  return renderWithProviders(
+    <Routes>
+      <Route path="/tutorials/:id" element={<TutorialDetail />} />
+    </Routes>,
+    { route: `/tutorials/${id}`, user: testUser }
   );
 }
 
@@ -255,10 +261,35 @@ describe('TutorialDetail', () => {
 
     const subNav = screen.getByLabelText('Section navigation');
     const buttons = subNav.querySelectorAll('button');
-    expect(buttons).toHaveLength(3); // Video, Comments, Preferences
+    expect(buttons).toHaveLength(4); // Video, Metadata, Comments, Preferences
     expect(buttons[0]).toHaveTextContent('Video');
-    expect(buttons[1]).toHaveTextContent('Comments');
-    expect(buttons[2]).toHaveTextContent('Preferences');
+    expect(buttons[1]).toHaveTextContent('Metadata');
+    expect(buttons[2]).toHaveTextContent('Comments');
+    expect(buttons[3]).toHaveTextContent('Preferences');
+  });
+
+  it('hides personal sections and upload controls when signed out', async () => {
+    mockGetTutorial.mockResolvedValue(sampleTutorial);
+    renderWithProviders(
+      <Routes>
+        <Route path="/tutorials/:id" element={<TutorialDetail />} />
+      </Routes>,
+      { route: '/tutorials/stairway-to-heaven' }
+    );
+
+    await screen.findByTestId('comment-panel');
+    expect(screen.queryByTestId('preference-panel')).not.toBeInTheDocument();
+    expect(screen.queryByText('Choose PDF')).not.toBeInTheDocument();
+  });
+
+  it('offers a retry when metadata extraction failed', async () => {
+    const user = userEvent.setup();
+    mockGetTutorial.mockResolvedValue({ ...sampleTutorial, metadataStatus: 'FAILED' });
+    mockRetryJob.mockResolvedValue({} as never);
+    renderTutorialDetail();
+
+    await user.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(mockRetryJob).toHaveBeenCalledWith('stairway-to-heaven', 'METADATA');
   });
 
   it('scrolls to section when sub-nav button is clicked', async () => {

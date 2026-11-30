@@ -94,13 +94,29 @@ All configuration is via environment variables defined in [`.env.example`](../.e
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TUTORIALS_DIR` | `./tutorials` | Path to tutorial files (local) or `/tutorials` (Docker) |
-| `FRONTEND_PORT` | `3000` | Host port for frontend |
-| `BACKEND_PORT` | `8080` | Host port for backend |
-| `DB_NAME` | `guitardb` | PostgreSQL database name |
-| `DB_USER` | `guitar` | PostgreSQL username |
-| `DB_PASSWORD` | `guitar` | PostgreSQL password |
+| `JWT_SECRET` | **required** (no default) | Token signing key, Base64, ≥ 32 bytes: `openssl rand -base64 48`. The backend will not start without it (the `local` profile has a development-only value). |
+| `DB_PASSWORD` | **required** (production) | PostgreSQL password |
+| `DB_NAME` / `DB_USER` | `guitardb` / `guitar` | PostgreSQL database and user |
+| `TUTORIALS_DIR` | Docker volume | Host folder holding the tutorial files, mounted at `/tutorials` |
+| `FRONTEND_PORT` / `BACKEND_PORT` | `3000` / `8080` | Host ports |
+| `AUTH_COOKIE_SECURE` | `false` | Set to `true` when served over HTTPS |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:3000` | Browser origins allowed to call the API directly |
+| `JWT_EXPIRATION_MS` | `604800000` (7 days) | Session lifetime |
 | `OLLAMA_MODEL` | `mistral` | Ollama model for metadata extraction |
+| `JOBS_CONCURRENCY` | `1` | Background jobs (Whisper/Ollama) run at the same time |
+| `SUBTITLE_TIMEOUT_MINUTES` / `OLLAMA_TIMEOUT_SECONDS` | `30` / `600` | Job time limits |
+| `TUTORIALS_RESCAN_INTERVAL_MS` | `300000` | How often folders added by hand are picked up |
+| `MAX_VIDEO_SIZE` / `MAX_PDF_SIZE` | 500 MB / 50 MB | Upload limits (bytes) |
+| `VIDEO_EXTENSIONS` | `mp4,mkv,webm,avi,mov` | Accepted video types |
+
+### Database migrations
+
+The schema is managed by Flyway (`backend/src/main/resources/db/migration`) and applied at startup.
+Databases created by earlier versions (Hibernate `ddl-auto=update`) are upgraded in place: `V1` is a
+no-op on them and `V2` adds the tutorial catalogue, ownership columns and jobs. Data from before
+accounts existed has no owner: old comments stay visible but read-only; old annotations and
+playlists are no longer shown; the old shared `preference` table is kept but unused.
+**Back up the database before upgrading.**
 
 ### 4.2 Backend Configuration
 
@@ -132,11 +148,12 @@ Additional Spring properties (configured in `application.properties` or `applica
 Multi-stage build:
 
 1. **Build stage** — `maven:3.9-eclipse-temurin-25` compiles the Spring Boot app
-2. **Runtime stage** — `eclipse-temurin:25-jre-alpine` runs the JAR + Python scripts
+2. **Runtime stage** — `eclipse-temurin:25-jre` (Ubuntu, glibc: faster-whisper has no Alpine wheels) runs the JAR + Python scripts as a non-root user
 
 The runtime image includes:
-- Python 3 with `faster-whisper` and `chromadb` installed in a virtual environment
+- Python 3 with `faster-whisper` in a virtual environment (search runs in its own `chroma` service)
 - Python scripts in `/app/scripts/`
+- A health check on `/actuator/health`; Compose starts the frontend only once the backend is healthy
 
 ### 5.2 Frontend ([`frontend/nginx.conf`](../frontend/nginx.conf:1))
 

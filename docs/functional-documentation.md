@@ -78,14 +78,14 @@ sequenceDiagram
   participant Backend
   participant FS as Filesystem
 
-  User->>Frontend: Fill tutorial form (ID, video, PDF)
-  Frontend->>Backend: POST /api/tutorials/create (multipart)
-  Backend->>Backend: Validate auth token
-  Backend->>Backend: Sanitise & validate tutorialId
+  User->>Frontend: Fill tutorial form (name, video, PDF)
+  Frontend->>Backend: POST /api/tutorials (multipart)
+  Backend->>Backend: Check session, validate tutorialId and files
   Backend->>FS: Create tutorial directory
   Backend->>FS: Save video file
   Backend->>FS: Save PDF file
-  Backend-->>Frontend: TutorialUploadResponse
+  Backend->>Backend: Queue subtitle + metadata jobs
+  Backend-->>Frontend: TutorialUploadResponse (with jobs)
   Frontend->>User: Show success with uploaded files info
 ```
 
@@ -116,8 +116,10 @@ sequenceDiagram
   participant ChromaDB
 
   User->>Frontend: Upload PDF file
-  Frontend->>Backend: POST /api/tutorials/{id}/pdf
-  Backend->>PDFBox: Extract text from PDF
+  Frontend->>Backend: POST /api/tutorials/{id}/upload-files (pdf)
+  Backend-->>Frontend: 200, METADATA job queued
+  Note over Frontend,Backend: Frontend polls the tutorial's metadataStatus
+  Backend->>PDFBox: Extract text from PDF (background job)
   PDFBox-->>Backend: Plain text
   Backend->>Ollama: Send text for metadata extraction
   Ollama-->>Backend: Structured JSON metadata
@@ -180,10 +182,11 @@ graph TD
   OPEN["User opens tutorial detail"] --> CHECK["Check if subtitles exist"]
   CHECK -->|"Yes"| PLAY["Play video with subtitles"]
   CHECK -->|"No"| GEN["Trigger async subtitle generation"]
-  GEN --> POLL["Frontend polls hasSubtitle status"]
-  POLL -->|"Not ready"| WAIT["Show 'Generating subtitles...'"]
-  POLL -->|"Ready"| PLAY
-  PLAY --> STREAM["Stream video in 1MB chunks"]
+  GEN --> POLL["Frontend polls the subtitle endpoint"]
+  POLL -->|"404: not ready"| WAIT["Show 'Generating subtitles...'"]
+  POLL -->|"409: failed"| FAIL["Show failure + Retry button"]
+  POLL -->|"200: ready"| PLAY
+  PLAY --> STREAM["Stream video with HTTP Range requests"]
   STREAM --> SEEK["User can seek to any position"]
 ```
 

@@ -38,3 +38,6 @@ build/
 .jqwik-database
 
 /tutorials/
+### Python ###
+__pycache__/
+*.pyc

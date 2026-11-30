@@ -2,8 +2,7 @@
 // Validates: Requirements 1.2
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { screen, waitFor, cleanup } from '@testing-library/react';
 import fc from 'fast-check';
 import SongLibrary from './SongLibrary';
 import type { Tutorial } from '../types';
@@ -11,7 +10,8 @@ import type { Tutorial } from '../types';
 // Mock the API module
 vi.mock('../services/api', () => ({
   listTutorials: vi.fn(),
-  getPreferences: vi.fn(),
+  getMyPreferences: vi.fn(),
+  searchTutorials: vi.fn(),
 }));
 
 // Mock useNavigate
@@ -23,10 +23,11 @@ vi.mock('react-router-dom', async () => {
   };
 });
 
-import { listTutorials, getPreferences } from '../services/api';
+import { listTutorials, getMyPreferences } from '../services/api';
+import { renderWithProviders } from '../test/utils';
 
 const mockListTutorials = vi.mocked(listTutorials);
-const mockGetPreferences = vi.mocked(getPreferences);
+const mockGetMyPreferences = vi.mocked(getMyPreferences);
 
 /**
  * Arbitrary that generates a valid Tutorial object.
@@ -84,13 +85,9 @@ describe('SongLibrary Property Tests', () => {
         // Mock API to return the generated tutorials
         mockListTutorials.mockResolvedValue(tutorials);
         // Preferences are not relevant for this property — reject all
-        mockGetPreferences.mockRejectedValue(new Error('not found'));
+        mockGetMyPreferences.mockResolvedValue([]);
 
-        render(
-          <MemoryRouter>
-            <SongLibrary />
-          </MemoryRouter>
-        );
+        renderWithProviders(<SongLibrary />);
 
         // Wait for loading to complete — the table should appear
         await waitFor(() => {
