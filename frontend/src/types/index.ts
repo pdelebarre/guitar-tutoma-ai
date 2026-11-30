@@ -78,7 +78,7 @@ export interface PlaylistTutorial {
   ordinalPosition: number;
 }
 
-/** Metadata extracted from a PDF tutorial via Mistral/Ollama. */
+/** Metadata extracted from a PDF tutorial via an LLM (Ollama). */
 export interface TutorialMetadata {
   tutorialId: string;
   title: string | null;

@@ -53,7 +53,7 @@ public class MetadataExtractionService implements JobHandler {
             ObjectMapper objectMapper,
             @Value("${scripts.directory:scripts}") String scriptsDirectory,
             @Value("${ollama.url:http://localhost:11434}") String ollamaUrl,
-            @Value("${ollama.model:mistral}") String ollamaModel,
+            @Value("${ollama.model:llama3.2:3b}") String ollamaModel,
             @Value("${ollama.timeout-seconds:600}") long timeoutSeconds) {
         this.storage = storage;
         this.pdfProcessingService = pdfProcessingService;

@@ -98,7 +98,7 @@ sequenceDiagram
 **Acceptance Criteria**
 
 - [ ] PDF file upload triggers automatic text extraction
-- [ ] Extracted text is sent to Ollama/Mistral for metadata extraction
+- [ ] Extracted text is sent to the LLM (Ollama) for metadata extraction
 - [ ] Extracted metadata includes: title, tuning, musical key, difficulty, techniques, genre
 - [ ] Metadata is persisted and displayed on the tutorial detail page
 - [ ] Text chunks are indexed into ChromaDB for semantic search
