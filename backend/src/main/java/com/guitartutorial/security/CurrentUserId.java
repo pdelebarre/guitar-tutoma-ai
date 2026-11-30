@@ -6,10 +6,13 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Custom annotation to inject the current authenticated user's ID
- * into controller method parameters.
+ * Injects the ID of the signed-in user into a controller parameter of type {@code Long}.
+ * When {@link #required()} is true (the default) and nobody is signed in, the request
+ * fails with 401; otherwise the parameter is {@code null}.
  */
 @Target(ElementType.PARAMETER)
 @Retention(RetentionPolicy.RUNTIME)
 public @interface CurrentUserId {
+
+    boolean required() default true;
 }

@@ -1,5 +1,6 @@
 package com.guitartutorial.security;
 
+import com.guitartutorial.exception.UnauthorizedException;
 import org.springframework.core.MethodParameter;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -26,6 +27,10 @@ public class CurrentUserIdArgumentResolver implements HandlerMethodArgumentResol
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication != null && authentication.getPrincipal() instanceof Long userId) {
             return userId;
+        }
+        CurrentUserId annotation = parameter.getParameterAnnotation(CurrentUserId.class);
+        if (annotation != null && annotation.required()) {
+            throw new UnauthorizedException("Authentication required");
         }
         return null;
     }

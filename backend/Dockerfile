@@ -1,55 +1,39 @@
-# Stage 1: Build the Spring Boot application
+# ---- Stage 1: build the Spring Boot application ------------------------------------------
 FROM maven:3.9-eclipse-temurin-25 AS build
-
 WORKDIR /app
 
-# Copy pom.xml first for dependency caching
+# Dependencies first, for layer caching
 COPY pom.xml .
 RUN mvn dependency:go-offline -B
 
-# Copy source code and build
 COPY src ./src
 RUN mvn package -DskipTests -B
 
-# Stage 2: Run the application
-FROM eclipse-temurin:25-jre-alpine
+# ---- Stage 2: runtime ----------------------------------------------------------------------
+# Debian/Ubuntu based (glibc): faster-whisper's ctranslate2 ships no wheels for Alpine (musl).
+FROM eclipse-temurin:25-jre
 
 WORKDIR /app
 
-# Install Python 3, pip, and build dependencies for faster-whisper and chromadb
-RUN apk add --no-cache \
-    python3 \
-    py3-pip \
-    py3-numpy \
-    py3-setuptools \
-    py3-wheel \
-    gcc \
-    g++ \
-    musl-dev \
-    linux-headers \
-    python3-dev \
-    && python3 -m venv /opt/venv \
-    && /opt/venv/bin/pip install --no-cache-dir faster-whisper==1.1.1 chromadb==0.6.3 \
-    && rm -rf /root/.cache/pip
+# Python for the helper scripts (subtitles, metadata extraction); curl for the health check
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 python3-venv curl \
+    && apt-get clean
 
-# Copy the built JAR from the build stage
-COPY --from=build /app/target/*.jar app.jar
-
-# Copy the Python scripts
-COPY scripts/ ./scripts/
-
-# Make sure the venv python is used
+COPY scripts/requirements-backend.txt ./scripts/
+RUN python3 -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir -r scripts/requirements-backend.txt
 ENV PATH="/opt/venv/bin:$PATH"
 
-# Create a non-root user
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+COPY --from=build /app/target/*.jar app.jar
+COPY scripts/*.py ./scripts/
 
-# Ensure the tutorials directory exists and is writable by the non-root user
-RUN mkdir -p /app/tutorials && chown -R appuser:appgroup /app
-
-# Switch to non-root user
-USER appuser
+RUN groupadd --system app && useradd --system --gid app --home-dir /app app \
+    && mkdir -p /tutorials && chown -R app:app /app /tutorials
+USER app
 
 EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD curl -fsS http://localhost:8080/actuator/health || exit 1
 
 ENTRYPOINT ["java", "-jar", "app.jar"]

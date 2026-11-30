@@ -1,18 +1,16 @@
 package com.guitartutorial.security;
 
 import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.ExpiredJwtException;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.MalformedJwtException;
-import io.jsonwebtoken.UnsupportedJwtException;
 import io.jsonwebtoken.security.Keys;
-import io.jsonwebtoken.security.SignatureException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.Date;
 
@@ -20,76 +18,68 @@ import java.util.Date;
 public class JwtTokenProvider {
 
     private static final Logger log = LoggerFactory.getLogger(JwtTokenProvider.class);
+    private static final int MIN_KEY_BYTES = 32;
 
     private final SecretKey secretKey;
-    private final long expirationMs;
+    private final Duration expiration;
 
     public JwtTokenProvider(
-            @Value("${app.jwt.secret}") String secret,
+            @Value("${app.jwt.secret:}") String secret,
             @Value("${app.jwt.expiration-ms}") long expirationMs) {
-        byte[] keyBytes = Base64.getDecoder().decode(secret);
-        this.secretKey = Keys.hmacShaKeyFor(keyBytes);
-        this.expirationMs = expirationMs;
+        this.secretKey = Keys.hmacShaKeyFor(decodeSecret(secret));
+        this.expiration = Duration.ofMillis(expirationMs);
     }
 
     /**
-     * Generate a signed JWT for the given user.
-     *
-     * @param userId   the user's ID (set as subject)
-     * @param username the user's username (set as custom claim)
-     * @return a signed JWT string
+     * The secret is mandatory: the application refuses to start without one, so tokens
+     * can never be signed with a key that is published in the repository.
      */
+    static byte[] decodeSecret(String secret) {
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException(
+                    "JWT_SECRET is not set. Generate one with `openssl rand -base64 48` "
+                            + "and pass it as the JWT_SECRET environment variable.");
+        }
+        byte[] bytes;
+        try {
+            bytes = Base64.getDecoder().decode(secret.trim());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("JWT_SECRET must be Base64-encoded", e);
+        }
+        if (bytes.length < MIN_KEY_BYTES) {
+            throw new IllegalStateException(
+                    "JWT_SECRET must decode to at least " + MIN_KEY_BYTES + " bytes (256 bits)");
+        }
+        return bytes;
+    }
+
+    public Duration getExpiration() {
+        return expiration;
+    }
+
     public String generateToken(Long userId, String username) {
         Date now = new Date();
-        Date expiry = new Date(now.getTime() + expirationMs);
-
         return Jwts.builder()
                 .subject(userId.toString())
                 .claim("username", username)
                 .issuedAt(now)
-                .expiration(expiry)
+                .expiration(new Date(now.getTime() + expiration.toMillis()))
                 .signWith(secretKey)
                 .compact();
     }
 
-    /**
-     * Validate a JWT and return its claims.
-     *
-     * @param token the JWT string
-     * @return the parsed claims if valid
-     * @throws ExpiredJwtException  if the token is expired
-     * @throws MalformedJwtException if the token is malformed
-     * @throws SignatureException    if the signature is invalid
-     */
-    public Claims validateToken(String token) {
-        return Jwts.parser()
-                .verifyWith(secretKey)
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
-    }
-
-    /**
-     * Extract the user ID from a JWT token.
-     *
-     * @param token the JWT string
-     * @return the user ID, or null if extraction fails
-     */
+    /** Returns the user ID in a valid token, or null if the token is invalid or expired. */
     public Long getUserIdFromToken(String token) {
         try {
-            Claims claims = validateToken(token);
+            Claims claims = Jwts.parser()
+                    .verifyWith(secretKey)
+                    .build()
+                    .parseSignedClaims(token)
+                    .getPayload();
             return Long.parseLong(claims.getSubject());
-        } catch (ExpiredJwtException e) {
-            log.warn("JWT token is expired: {}", e.getMessage());
-        } catch (MalformedJwtException e) {
-            log.warn("Malformed JWT token: {}", e.getMessage());
-        } catch (SignatureException e) {
-            log.warn("Invalid JWT signature: {}", e.getMessage());
-        } catch (UnsupportedJwtException e) {
-            log.warn("Unsupported JWT token: {}", e.getMessage());
-        } catch (IllegalArgumentException e) {
-            log.warn("JWT claims string is empty: {}", e.getMessage());
+        } catch (JwtException | IllegalArgumentException e) {
+            log.debug("Rejected JWT: {}", e.getMessage());
+            return null;
         }
-        return null;
     }
 }

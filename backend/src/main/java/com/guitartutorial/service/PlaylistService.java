@@ -1,183 +1,111 @@
 package com.guitartutorial.service;
 
-import com.guitartutorial.dto.CreatePlaylistRequest;
 import com.guitartutorial.dto.PlaylistDto;
 import com.guitartutorial.dto.PlaylistTutorialDto;
 import com.guitartutorial.entity.Playlist;
 import com.guitartutorial.entity.PlaylistTutorial;
+import com.guitartutorial.entity.Tutorial;
+import com.guitartutorial.exception.ConflictException;
 import com.guitartutorial.exception.ResourceNotFoundException;
-import com.guitartutorial.exception.ValidationException;
 import com.guitartutorial.repository.PlaylistRepository;
-import com.guitartutorial.repository.PlaylistTutorialRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
 
+/** Each user's ordered tutorial collections. Other users' playlists are invisible (404). */
 @Service
 public class PlaylistService {
 
     private final PlaylistRepository playlistRepository;
-    private final PlaylistTutorialRepository playlistTutorialRepository;
-    private final TutorialScannerService tutorialScannerService;
+    private final TutorialCatalogService catalog;
 
-    public PlaylistService(PlaylistRepository playlistRepository,
-                           PlaylistTutorialRepository playlistTutorialRepository,
-                           TutorialScannerService tutorialScannerService) {
+    public PlaylistService(PlaylistRepository playlistRepository, TutorialCatalogService catalog) {
         this.playlistRepository = playlistRepository;
-        this.playlistTutorialRepository = playlistTutorialRepository;
-        this.tutorialScannerService = tutorialScannerService;
+        this.catalog = catalog;
     }
 
-    public PlaylistDto create(CreatePlaylistRequest request) {
-        validateName(request.name());
-
-        Playlist playlist = Playlist.builder()
-                .name(request.name())
-                .createdAt(LocalDateTime.now())
-                .build();
-
-        Playlist saved = playlistRepository.save(playlist);
-        return toDto(saved);
+    @Transactional(readOnly = true)
+    public List<PlaylistDto> list(Long userId) {
+        List<Playlist> playlists = playlistRepository.findByUserIdOrderByCreatedAtAscIdAsc(userId);
+        Map<String, Tutorial> tutorials = catalog.findAll(playlists.stream()
+                .flatMap(p -> p.getTutorials().stream().map(PlaylistTutorial::getTutorialId))
+                .distinct().toList());
+        return playlists.stream().map(p -> toDto(p, tutorials)).toList();
     }
 
-    public List<PlaylistDto> getAll() {
-        return playlistRepository.findAll()
-                .stream()
-                .map(this::toDto)
-                .toList();
+    @Transactional(readOnly = true)
+    public PlaylistDto get(Long id, Long userId) {
+        return toDto(findOwned(id, userId));
     }
 
-    public PlaylistDto getById(Long id) {
-        Playlist playlist = findPlaylistOrThrow(id);
+    @Transactional
+    public PlaylistDto create(String name, Long userId) {
+        return toDto(playlistRepository.save(new Playlist(userId, name.trim())));
+    }
+
+    @Transactional
+    public PlaylistDto rename(Long id, String name, Long userId) {
+        Playlist playlist = findOwned(id, userId);
+        playlist.setName(name.trim());
         return toDto(playlist);
     }
 
-    public PlaylistDto updateName(Long id, CreatePlaylistRequest request) {
-        validateName(request.name());
-
-        Playlist playlist = findPlaylistOrThrow(id);
-        playlist.setName(request.name());
-
-        Playlist saved = playlistRepository.save(playlist);
-        return toDto(saved);
-    }
-
-    public void delete(Long id) {
-        Playlist playlist = findPlaylistOrThrow(id);
-        playlistRepository.delete(playlist);
+    @Transactional
+    public void delete(Long id, Long userId) {
+        playlistRepository.delete(findOwned(id, userId));
     }
 
     @Transactional
-    public PlaylistDto addTutorial(Long playlistId, String tutorialId) {
-        Playlist playlist = findPlaylistOrThrow(playlistId);
-
-        List<PlaylistTutorial> existing = playlistTutorialRepository
-                .findByPlaylistIdOrderByOrdinalPositionAsc(playlistId);
-
-        int nextOrdinal = existing.isEmpty() ? 0
-                : existing.get(existing.size() - 1).getOrdinalPosition() + 1;
-
-        PlaylistTutorial pt = PlaylistTutorial.builder()
-                .playlist(playlist)
-                .tutorialId(tutorialId)
-                .ordinalPosition(nextOrdinal)
-                .build();
-
-        playlistTutorialRepository.save(pt);
-
-        // Refresh to get updated tutorials list
-        Playlist refreshed = findPlaylistOrThrow(playlistId);
-        return toDto(refreshed);
-    }
-
-    @Transactional
-    public PlaylistDto reorderTutorials(Long playlistId, List<String> tutorialIds) {
-        findPlaylistOrThrow(playlistId);
-
-        List<PlaylistTutorial> existing = playlistTutorialRepository
-                .findByPlaylistIdOrderByOrdinalPositionAsc(playlistId);
-
-        for (int i = 0; i < tutorialIds.size(); i++) {
-            String tid = tutorialIds.get(i);
-            Optional<PlaylistTutorial> match = existing.stream()
-                    .filter(pt -> pt.getTutorialId().equals(tid))
-                    .findFirst();
-            if (match.isPresent()) {
-                match.get().setOrdinalPosition(i);
-                playlistTutorialRepository.save(match.get());
-            }
+    public PlaylistDto addTutorial(Long id, String tutorialId, Long userId) {
+        Playlist playlist = findOwned(id, userId);
+        catalog.require(tutorialId);
+        if (playlist.contains(tutorialId)) {
+            throw new ConflictException("Tutorial is already in this playlist");
         }
-
-        Playlist refreshed = findPlaylistOrThrow(playlistId);
-        return toDto(refreshed);
+        playlist.add(tutorialId);
+        return toDto(playlistRepository.saveAndFlush(playlist));
     }
 
     @Transactional
-    public PlaylistDto removeTutorial(Long playlistId, String tutorialId) {
-        Playlist playlist = findPlaylistOrThrow(playlistId);
-
-        List<PlaylistTutorial> existing = playlistTutorialRepository
-                .findByPlaylistIdOrderByOrdinalPositionAsc(playlistId);
-
-        PlaylistTutorial toRemove = existing.stream()
-                .filter(pt -> pt.getTutorialId().equals(tutorialId))
-                .findFirst()
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Tutorial " + tutorialId + " not found in playlist"));
-
-        playlist.getTutorials().remove(toRemove);
-        playlistRepository.save(playlist);
-
-        // Recalculate ordinals for remaining tutorials
-        List<PlaylistTutorial> remaining = playlistTutorialRepository
-                .findByPlaylistIdOrderByOrdinalPositionAsc(playlistId);
-        for (int i = 0; i < remaining.size(); i++) {
-            remaining.get(i).setOrdinalPosition(i);
-            playlistTutorialRepository.save(remaining.get(i));
-        }
-
-        Playlist refreshed = findPlaylistOrThrow(playlistId);
-        return toDto(refreshed);
+    public PlaylistDto reorder(Long id, List<String> tutorialIds, Long userId) {
+        Playlist playlist = findOwned(id, userId);
+        playlist.reorder(tutorialIds);
+        return toDto(playlist);
     }
 
-    private Playlist findPlaylistOrThrow(Long id) {
-        return playlistRepository.findById(id)
+    @Transactional
+    public PlaylistDto removeTutorial(Long id, String tutorialId, Long userId) {
+        Playlist playlist = findOwned(id, userId);
+        if (!playlist.remove(tutorialId)) {
+            throw new ResourceNotFoundException("Tutorial " + tutorialId + " is not in this playlist");
+        }
+        return toDto(playlist);
+    }
+
+    private Playlist findOwned(Long id, Long userId) {
+        return playlistRepository.findByIdAndUserId(id, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Playlist not found"));
     }
 
-    private void validateName(String name) {
-        if (name == null || name.isBlank()) {
-            throw new ValidationException("Playlist name must not be blank");
-        }
-    }
-
     private PlaylistDto toDto(Playlist playlist) {
-        List<PlaylistTutorialDto> tutorialDtos = playlistTutorialRepository
-                .findByPlaylistIdOrderByOrdinalPositionAsc(playlist.getId())
-                .stream()
-                .map(this::toTutorialDto)
-                .toList();
-
-        return new PlaylistDto(
-                playlist.getId(),
-                playlist.getName(),
-                playlist.getCreatedAt(),
-                tutorialDtos
-        );
+        return toDto(playlist, catalog.findAll(tutorialIds(playlist)));
     }
 
-    private PlaylistTutorialDto toTutorialDto(PlaylistTutorial pt) {
-        String tutorialName = tutorialScannerService.getTutorial(pt.getTutorialId())
-                .map(info -> info.name())
-                .orElse(pt.getTutorialId());
+    private static Collection<String> tutorialIds(Playlist playlist) {
+        return playlist.getTutorials().stream().map(PlaylistTutorial::getTutorialId).toList();
+    }
 
-        return new PlaylistTutorialDto(
-                pt.getTutorialId(),
-                tutorialName,
-                pt.getOrdinalPosition()
-        );
+    private static PlaylistDto toDto(Playlist playlist, Map<String, Tutorial> tutorials) {
+        List<PlaylistTutorialDto> items = playlist.getTutorials().stream()
+                .map(pt -> {
+                    Tutorial t = tutorials.get(pt.getTutorialId());
+                    return new PlaylistTutorialDto(pt.getTutorialId(),
+                            t != null ? t.getDisplayName() : pt.getTutorialId(), pt.getOrdinalPosition());
+                })
+                .toList();
+        return new PlaylistDto(playlist.getId(), playlist.getName(), playlist.getCreatedAt(), items);
     }
 }

@@ -1,7 +1,5 @@
-version: "3.8"
-
-# Development profile: uses H2 in-memory database instead of PostgreSQL.
-# Run with: docker compose -f docker-compose.dev.yml up
+# Development: in-memory H2 database and a built-in development JWT secret.
+#   docker compose -f docker-compose.dev.yml up --build
 
 services:
   backend:
@@ -9,23 +7,27 @@ services:
     ports:
       - "${BACKEND_PORT:-8080}:8080"
     environment:
-      - SPRING_PROFILES_ACTIVE=local
-      - TUTORIALS_DIR=/tutorials
-      - OLLAMA_URL=http://ollama:11434
-      - OLLAMA_MODEL=${OLLAMA_MODEL:-mistral}
-      - CHROMA_SERVICE_URL=http://chroma:8001
+      SPRING_PROFILES_ACTIVE: local
+      TUTORIALS_DIR: /tutorials
+      CORS_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:5173
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-mistral}
+      CHROMA_SERVICE_URL: http://chroma:8001
     volumes:
-      - tutorial_data:/tutorials
+      - ${TUTORIALS_DIR:-tutorial_data}:/tutorials
     depends_on:
-      - ollama
-      - chroma
+      chroma:
+        condition: service_healthy
+      ollama:
+        condition: service_started
 
   frontend:
     build: ./frontend
     ports:
       - "${FRONTEND_PORT:-3000}:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
   ollama:
     image: ollama/ollama:0.5.7
@@ -34,7 +36,7 @@ services:
     volumes:
       - ollama_data:/root/.ollama
     environment:
-      - OLLAMA_KEEP_ALIVE=24h
+      OLLAMA_KEEP_ALIVE: 24h
     deploy:
       resources:
         reservations:
@@ -42,7 +44,6 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
-    # Pull the model on startup
     entrypoint: >
       sh -c "ollama serve &
              sleep 5 &&
@@ -57,11 +58,6 @@ services:
       - "${CHROMA_PORT:-8001}:8001"
     volumes:
       - chroma_data:/app/chroma_data
-    environment:
-      - CHROMA_SERVER_PORT=8001
-      - CHROMA_PERSIST_DIR=/app/chroma_data
-    depends_on:
-      - ollama
 
 volumes:
   ollama_data:

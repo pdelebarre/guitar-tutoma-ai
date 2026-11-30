@@ -5,10 +5,12 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Table;
 
 import java.time.LocalDateTime;
 
 @Entity
+@Table(name = "comment")
 public class Comment {
 
     @Id
@@ -18,6 +20,9 @@ public class Comment {
     @Column(nullable = false)
     private String tutorialId;
 
+    /** Author. Null for comments created before accounts existed (read-only). */
+    private Long userId;
+
     @Column(nullable = false, columnDefinition = "TEXT")
     private String text;
 
@@ -26,98 +31,25 @@ public class Comment {
 
     private LocalDateTime updatedAt;
 
-    public Comment() {
+    protected Comment() {
     }
 
-    public Comment(Long id, String tutorialId, String text, LocalDateTime createdAt, LocalDateTime updatedAt) {
-        this.id = id;
+    public Comment(String tutorialId, Long userId, String text) {
         this.tutorialId = tutorialId;
+        this.userId = userId;
         this.text = text;
-        this.createdAt = createdAt;
-        this.updatedAt = updatedAt;
+        this.createdAt = LocalDateTime.now();
     }
 
-    public Long getId() {
-        return id;
-    }
+    public Long getId() { return id; }
+    public String getTutorialId() { return tutorialId; }
+    public Long getUserId() { return userId; }
+    public String getText() { return text; }
+    public LocalDateTime getCreatedAt() { return createdAt; }
+    public LocalDateTime getUpdatedAt() { return updatedAt; }
 
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public String getTutorialId() {
-        return tutorialId;
-    }
-
-    public void setTutorialId(String tutorialId) {
-        this.tutorialId = tutorialId;
-    }
-
-    public String getText() {
-        return text;
-    }
-
-    public void setText(String text) {
+    public void edit(String text) {
         this.text = text;
-    }
-
-    public LocalDateTime getCreatedAt() {
-        return createdAt;
-    }
-
-    public void setCreatedAt(LocalDateTime createdAt) {
-        this.createdAt = createdAt;
-    }
-
-    public LocalDateTime getUpdatedAt() {
-        return updatedAt;
-    }
-
-    public void setUpdatedAt(LocalDateTime updatedAt) {
-        this.updatedAt = updatedAt;
-    }
-
-    public static Builder builder() {
-        return new Builder();
-    }
-
-    public static class Builder {
-        private Long id;
-        private String tutorialId;
-        private String text;
-        private LocalDateTime createdAt;
-        private LocalDateTime updatedAt;
-
-        Builder() {
-        }
-
-        public Builder id(Long id) {
-            this.id = id;
-            return this;
-        }
-
-        public Builder tutorialId(String tutorialId) {
-            this.tutorialId = tutorialId;
-            return this;
-        }
-
-        public Builder text(String text) {
-            this.text = text;
-            return this;
-        }
-
-        public Builder createdAt(LocalDateTime createdAt) {
-            this.createdAt = createdAt;
-            return this;
-        }
-
-        public Builder updatedAt(LocalDateTime updatedAt) {
-            this.updatedAt = updatedAt;
-            return this;
-        }
-
-        public Comment build() {
-            return new Comment(id, tutorialId, text, createdAt, updatedAt);
-        }
+        this.updatedAt = LocalDateTime.now();
     }
 }

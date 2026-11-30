@@ -8,17 +8,21 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
+import jakarta.persistence.Table;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
 @Entity
+@Table(name = "playlist")
 public class Playlist {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    private Long userId;
 
     @Column(nullable = false)
     private String name;
@@ -30,83 +34,57 @@ public class Playlist {
     @OrderBy("ordinalPosition ASC")
     private List<PlaylistTutorial> tutorials = new ArrayList<>();
 
-    public Playlist() {
+    protected Playlist() {
     }
 
-    public Playlist(Long id, String name, LocalDateTime createdAt, List<PlaylistTutorial> tutorials) {
-        this.id = id;
+    public Playlist(Long userId, String name) {
+        this.userId = userId;
         this.name = name;
-        this.createdAt = createdAt;
-        this.tutorials = tutorials;
+        this.createdAt = LocalDateTime.now();
     }
 
-    public Long getId() {
-        return id;
+    public Long getId() { return id; }
+    public Long getUserId() { return userId; }
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
+    public LocalDateTime getCreatedAt() { return createdAt; }
+    public List<PlaylistTutorial> getTutorials() { return tutorials; }
+
+    public boolean contains(String tutorialId) {
+        return tutorials.stream().anyMatch(pt -> pt.getTutorialId().equals(tutorialId));
     }
 
-    public void setId(Long id) {
-        this.id = id;
+    public void add(String tutorialId) {
+        tutorials.add(new PlaylistTutorial(this, tutorialId, tutorials.size()));
     }
 
-    public String getName() {
-        return name;
+    public boolean remove(String tutorialId) {
+        boolean removed = tutorials.removeIf(pt -> pt.getTutorialId().equals(tutorialId));
+        renumber();
+        return removed;
     }
 
-    public void setName(String name) {
-        this.name = name;
-    }
-
-    public LocalDateTime getCreatedAt() {
-        return createdAt;
-    }
-
-    public void setCreatedAt(LocalDateTime createdAt) {
-        this.createdAt = createdAt;
-    }
-
-    public List<PlaylistTutorial> getTutorials() {
-        return tutorials;
-    }
-
-    public void setTutorials(List<PlaylistTutorial> tutorials) {
-        this.tutorials = tutorials;
-    }
-
-    public static Builder builder() {
-        return new Builder();
-    }
-
-    public static class Builder {
-        private Long id;
-        private String name;
-        private LocalDateTime createdAt;
-        private List<PlaylistTutorial> tutorials = new ArrayList<>();
-
-        Builder() {
+    /**
+     * Apply a new order. Tutorials listed first, in the given order; any tutorial
+     * not mentioned keeps its relative order after them.
+     */
+    public void reorder(List<String> tutorialIds) {
+        List<PlaylistTutorial> ordered = new ArrayList<>();
+        for (String id : tutorialIds) {
+            tutorials.stream()
+                    .filter(pt -> pt.getTutorialId().equals(id) && !ordered.contains(pt))
+                    .findFirst()
+                    .ifPresent(ordered::add);
         }
+        tutorials.stream().filter(pt -> !ordered.contains(pt)).forEach(ordered::add);
+        tutorials.clear();
+        tutorials.addAll(ordered);
+        renumber();
+    }
 
-        public Builder id(Long id) {
-            this.id = id;
-            return this;
-        }
-
-        public Builder name(String name) {
-            this.name = name;
-            return this;
-        }
-
-        public Builder createdAt(LocalDateTime createdAt) {
-            this.createdAt = createdAt;
-            return this;
-        }
-
-        public Builder tutorials(List<PlaylistTutorial> tutorials) {
-            this.tutorials = tutorials;
-            return this;
-        }
-
-        public Playlist build() {
-            return new Playlist(id, name, createdAt, tutorials);
+    private void renumber() {
+        for (int i = 0; i < tutorials.size(); i++) {
+            tutorials.get(i).setOrdinalPosition(i);
         }
     }
 }
