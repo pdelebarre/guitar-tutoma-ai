@@ -97,6 +97,10 @@ struct VideoPlayerView: View {
                         }
                         return
                     }
+                    // 409: generation failed on the server; it will not be retried automatically
+                    if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 409 {
+                        break
+                    }
                 } catch {
                     // Retry
                 }
