@@ -128,7 +128,7 @@ Global user-level settings (not per-tutorial).
 
 ### 2.3 [`TutorialMetadata`](../backend/src/main/java/com/guitartutorial/entity/TutorialMetadata.java:17)
 
-Structured metadata extracted from PDF tablature via Mistral/Ollama.
+Structured metadata extracted from PDF tablature via an LLM (Ollama).
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|

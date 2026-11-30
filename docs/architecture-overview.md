@@ -8,7 +8,7 @@
 
 ## 1. System Context
 
-Guitar Tutorial Manager is a full-stack web application (with an iOS companion) that helps guitarists organize, annotate, and search their collection of video-and-PDF tutorial files. Users upload tutorials (video + PDF tablature), the system automatically extracts metadata via an LLM (Mistral/Ollama), generates subtitles via Faster-Whisper, and indexes the content into ChromaDB for semantic search.
+Guitar Tutorial Manager is a full-stack web application (with an iOS companion) that helps guitarists organize, annotate, and search their collection of video-and-PDF tutorial files. Users upload tutorials (video + PDF tablature), the system automatically extracts metadata via an LLM (Ollama, Llama 3.2 3B by default), generates subtitles via Faster-Whisper, and indexes the content into ChromaDB for semantic search.
 
 ### C4 Context Diagram
 
@@ -19,7 +19,7 @@ C4Context
   Person(guitarist, "Guitarist", "A musician who owns video/PDF guitar tutorials")
   System(gtm, "Guitar Tutorial Manager", "Organises, annotates, and searches guitar tutorials")
 
-  System_Ext(ollama, "Ollama (LLM)", "Mistral model for metadata extraction")
+  System_Ext(ollama, "Ollama (LLM)", "LLM (Llama 3.2 3B by default) for metadata extraction")
   System_Ext(whisper, "Faster-Whisper", "Speech-to-text for subtitle generation")
   System_Ext(chromadb, "ChromaDB", "Vector database for semantic search")
 
@@ -59,7 +59,7 @@ graph TD
   end
 
   subgraph "AI / ML Layer"
-    OLLAMA["Ollama (Mistral)"]
+    OLLAMA["Ollama (Llama 3.2)"]
     WHISPER["Faster-Whisper"]
     CHROMA["ChromaDB"]
   end
@@ -83,7 +83,7 @@ graph TD
 | Backend | Spring Boot, Java 25, Maven | 4.0.6 |
 | Database | PostgreSQL (prod) / H2 (dev) | 16 / embedded |
 | Vector DB | ChromaDB (Python) | latest |
-| LLM | Ollama + Mistral | latest |
+| LLM | Ollama + Llama 3.2 3B (configurable via OLLAMA_MODEL) | 0.5.7 |
 | Speech-to-Text | Faster-Whisper (Python) | latest |
 | Reverse Proxy | nginx | latest |
 | Containerisation | Docker Compose | 3.8 |
@@ -138,7 +138,7 @@ The iOS companion app mirrors the web frontend's functionality using native Swif
 
 ### 3.4 AI / ML Services
 
-#### Ollama (Mistral)
+#### Ollama (LLM)
 - Called by [`MetadataExtractionService`](../backend/src/main/java/com/guitartutorial/service/MetadataExtractionService.java:34) via a Python wrapper script
 - Extracts structured metadata (title, tuning, key, difficulty, techniques, genre) from PDF text
 - Runs on port 11434, optionally with GPU acceleration
@@ -234,7 +234,7 @@ graph TD
       FRONTEND["frontend:80<br/>nginx + React SPA"]
       BACKEND["backend:8080<br/>Spring Boot + Java 25"]
       DB[("db:5432<br/>PostgreSQL 16")]
-      OLLAMA["ollama:11434<br/>Mistral LLM"]
+      OLLAMA["ollama:11434<br/>LLM (Llama 3.2)"]
       CHROMA["chroma:8001<br/>ChromaDB"]
     end
     VOL1["Volume: tutorial_data"]

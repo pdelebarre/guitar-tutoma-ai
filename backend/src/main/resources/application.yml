@@ -59,7 +59,7 @@ subtitles:
 
 ollama:
   url: ${OLLAMA_URL:http://localhost:11434}
-  model: ${OLLAMA_MODEL:mistral}
+  model: ${OLLAMA_MODEL:llama3.2:3b}
   timeout-seconds: ${OLLAMA_TIMEOUT_SECONDS:600}
 
 chroma:

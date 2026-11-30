@@ -13,7 +13,7 @@
 
 Guitar Tutorial Manager is a full-stack application that helps guitarists manage their collection of video-and-PDF tutorial files. Upload a lesson video with its tablature PDF, and the system automatically:
 
-- Extracts structured metadata (title, tuning, key, difficulty, techniques, genre) using **Mistral/Ollama**
+- Extracts structured metadata (title, tuning, key, difficulty, techniques, genre) using a local LLM (**Ollama**, Llama 3.2 3B by default)
 - Generates SRT subtitles from video audio using **Faster-Whisper**
 - Indexes PDF text chunks into **ChromaDB** for semantic search
 - Streams video with HTTP range requests for efficient playback
@@ -157,7 +157,7 @@ The system consists of **5 Docker services**:
 | `frontend` | nginx + React SPA | Web UI |
 | `backend` | Spring Boot 4 + Java 25 | REST API + business logic |
 | `db` | PostgreSQL 16 | Relational data store |
-| `ollama` | Ollama + Mistral | LLM for metadata extraction |
+| `ollama` | Ollama (Llama 3.2 3B) | LLM for metadata extraction |
 | `chroma` | ChromaDB (Python) | Vector database for semantic search |
 
 For a detailed breakdown, see [`docs/architecture-overview.md`](docs/architecture-overview.md).
@@ -281,7 +281,7 @@ Full deployment guide: [`docs/deployment-guide.md`](docs/deployment-guide.md)
 | **Backend** | Spring Boot 4.0.6, Java 25, Maven |
 | **Database** | PostgreSQL 16 (prod) / H2 (dev) |
 | **Vector DB** | ChromaDB (Python) |
-| **LLM** | Ollama + Mistral |
+| **LLM** | Ollama (Llama 3.2 3B by default) |
 | **Speech-to-Text** | Faster-Whisper |
 | **PDF Processing** | Apache PDFBox 3 |
 | **Containerisation** | Docker, Docker Compose |

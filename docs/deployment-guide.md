@@ -26,7 +26,7 @@ graph TD
     FRONTEND["frontend:8080<br/>nginx + React SPA"]
     BACKEND["backend:8080<br/>Spring Boot"]
     DB[("db:5432<br/>PostgreSQL 16")]
-    OLLAMA["ollama:11434<br/>Mistral LLM"]
+    OLLAMA["ollama:11434<br/>LLM (Llama 3.2)"]
     CHROMA["chroma:8001<br/>ChromaDB"]
   end
 
@@ -102,7 +102,7 @@ All configuration is via environment variables defined in [`.env.example`](../.e
 | `AUTH_COOKIE_SECURE` | `false` | Set to `true` when served over HTTPS |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:3000` | Browser origins allowed to call the API directly |
 | `JWT_EXPIRATION_MS` | `604800000` (7 days) | Session lifetime |
-| `OLLAMA_MODEL` | `mistral` | Ollama model for metadata extraction |
+| `OLLAMA_MODEL` | `llama3.2:3b` | Ollama model for metadata extraction (~3 GB RAM; `mistral` needs ~6 GB) |
 | `JOBS_CONCURRENCY` | `1` | Background jobs (Whisper/Ollama) run at the same time |
 | `SUBTITLE_TIMEOUT_MINUTES` / `OLLAMA_TIMEOUT_SECONDS` | `30` / `600` | Job time limits |
 | `TUTORIALS_RESCAN_INTERVAL_MS` | `300000` | How often folders added by hand are picked up |
@@ -231,7 +231,7 @@ graph TD
 3. **Configure environment** — copy [`.env.example`](../.env.example:1) to `.env` and set production values:
    - Strong database password
    - Appropriate `TUTORIALS_DIR` (e.g., `/volume1/music/guitar-tutorials`)
-   - Production `OLLAMA_MODEL` (e.g., `mistral` or `mixtral`)
+   - Production `OLLAMA_MODEL` (default `llama3.2:3b`; `mistral` or larger if memory allows)
 4. **Set up a reverse proxy** (nginx, Caddy, or Traefik) in front of the Docker host to handle:
    - SSL/TLS termination (Let's Encrypt)
    - Domain routing
@@ -283,7 +283,7 @@ pip install chromadb
 python chroma_service.py --port 8001 --persist-dir ./chroma_data
 
 # Metadata extraction (called by Spring Boot, not standalone)
-python extract_metadata.py --ollama-url http://localhost:11434 --model mistral
+python extract_metadata.py --ollama-url http://localhost:11434 --model llama3.2:3b
 ```
 
 ---

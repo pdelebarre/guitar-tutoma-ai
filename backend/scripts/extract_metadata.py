@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-Extract structured metadata from guitar tutorial PDF text using Ollama/Mistral.
+Extract structured metadata from guitar tutorial PDF text using an LLM via Ollama.
 
 Usage:
     python extract_metadata.py <pdf_text_file> <output_json_path> [--ollama-url URL] [--model MODEL]
 
-Reads the extracted plain text from a PDF, sends it to Mistral (via Ollama),
+Reads the extracted plain text from a PDF, sends it to an LLM (via Ollama),
 and asks the LLM to return structured JSON with:
     - title
     - tuning
@@ -27,7 +27,7 @@ import urllib.error
 
 
 OLLAMA_URL_DEFAULT = "http://localhost:11434"
-MODEL_DEFAULT = "mistral"
+MODEL_DEFAULT = "llama3.2:3b"
 
 SYSTEM_PROMPT = """You are a music theory expert specializing in guitar tablature analysis.
 Extract structured metadata from the guitar tutorial text provided by the user.
@@ -52,7 +52,7 @@ def extract_metadata(
     model: str = MODEL_DEFAULT,
 ) -> dict:
     """
-    Send PDF text to Mistral via Ollama and parse the structured JSON response.
+    Send PDF text to the LLM via Ollama and parse the structured JSON response.
 
     Returns the parsed metadata dict.
     """
@@ -166,7 +166,7 @@ def _parse_llm_json(raw_text: str) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Extract structured metadata from guitar tutorial PDF text using Mistral/Ollama"
+        description="Extract structured metadata from guitar tutorial PDF text using an LLM via Ollama"
     )
     parser.add_argument("pdf_text_file", help="Path to the extracted PDF text file")
     parser.add_argument("output_json_path", help="Path for the output JSON metadata file")
