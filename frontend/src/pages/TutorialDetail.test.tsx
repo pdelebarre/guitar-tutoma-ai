@@ -305,6 +305,8 @@ describe('TutorialDetail', () => {
     renderTutorialDetail();
 
     expect(await screen.findByText(/The PDF contains no extractable text/)).toBeInTheDocument();
+    // Nothing was extracted, so the page must not ask for metadata (it would be a 404).
+    expect(mockGetMetadata).not.toHaveBeenCalled();
   });
 
   it('does not request metadata before any has been extracted', async () => {
