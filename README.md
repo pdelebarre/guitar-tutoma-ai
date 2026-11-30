@@ -65,6 +65,10 @@ docker compose -f docker-compose.dev.yml up --build
 
 Open **http://localhost:3000** in your browser.
 
+The development setup creates a test account at startup: username **`tester`**, password **`password123`**
+(change with `DEV_USER_USERNAME` / `DEV_USER_PASSWORD`). The in-memory database is reset on every restart.
+The production setup has no test account.
+
 ### Production (PostgreSQL)
 
 ```bash
