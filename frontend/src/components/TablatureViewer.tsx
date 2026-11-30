@@ -77,8 +77,10 @@ export default function TablatureViewer({
     setLoadError(null);
   }
 
-  function onDocumentLoadError() {
-    setLoadError('Failed to load tablature PDF.');
+  function onDocumentLoadError(error: Error) {
+    // Keep the real cause visible for troubleshooting (e.g. a worker served with the wrong MIME type)
+    console.error('Failed to load tablature PDF:', error);
+    setLoadError(`Failed to load tablature PDF${error?.message ? `: ${error.message}` : '.'}`);
   }
 
   // ── Drawing handlers ──────────────────────────────────────
