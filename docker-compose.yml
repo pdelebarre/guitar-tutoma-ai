@@ -18,7 +18,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env (openssl rand -base64 48)}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000}
-      OLLAMA_URL: http://ollama:11434
+      # Point to an Ollama running on the host (e.g. http://host.docker.internal:11434 on macOS) if preferred
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-mistral}
       CHROMA_SERVICE_URL: http://chroma:8001
     volumes:
@@ -63,13 +64,7 @@ services:
       - ollama_data:/root/.ollama
     environment:
       OLLAMA_KEEP_ALIVE: 24h
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
+    # Runs on CPU by default. With an NVIDIA GPU, add -f docker-compose.gpu.yml.
     # Pull the model on startup
     entrypoint: >
       sh -c "ollama serve &

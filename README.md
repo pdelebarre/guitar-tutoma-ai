@@ -73,6 +73,18 @@ cp .env.example .env
 docker compose up --build
 ```
 
+### NVIDIA GPU (optional)
+
+Ollama runs on the CPU by default, which works everywhere but makes metadata extraction slow.
+On Linux with an NVIDIA GPU and the NVIDIA Container Toolkit, add the GPU override:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
+```
+
+On macOS, Docker cannot use the GPU. For faster extraction, run the native Ollama app and set
+`OLLAMA_URL=http://host.docker.internal:11434` in `.env`.
+
 The backend refuses to start without `JWT_SECRET`. Serve the app over HTTPS and set
 `AUTH_COOKIE_SECURE=true`; see [docs/security-architecture.md](docs/security-architecture.md).
 
