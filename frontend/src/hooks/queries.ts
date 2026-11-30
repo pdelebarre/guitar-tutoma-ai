@@ -43,15 +43,13 @@ export function useTutorial(id: string | undefined) {
 }
 
 /**
- * Extracted metadata, or null when there is none. Only asks the server once the
- * tutorial reports metadata as READY (or FAILED, where an earlier run may have
- * succeeded), so the page doesn't trigger 404s while nothing has been extracted.
+ * Extracted metadata. Only requested once the tutorial reports metadata as READY,
+ * so tutorials without metadata (none yet, still running, or failed) cause no 404s.
  */
 export function useMetadata(id: string, metadataStatus?: ProcessingStatus) {
-  const mayExist = metadataStatus === 'READY' || metadataStatus === 'FAILED';
   return useQuery({
     queryKey: [...keys.metadata(id), metadataStatus],
-    enabled: mayExist,
+    enabled: metadataStatus === 'READY',
     queryFn: async () => {
       try {
         return await api.getTutorialMetadata(id);
