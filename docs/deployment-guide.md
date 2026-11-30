@@ -23,7 +23,7 @@
 ```mermaid
 graph TD
   subgraph "Docker Compose Services"
-    FRONTEND["frontend:80<br/>nginx + React SPA"]
+    FRONTEND["frontend:8080<br/>nginx + React SPA"]
     BACKEND["backend:8080<br/>Spring Boot"]
     DB[("db:5432<br/>PostgreSQL 16")]
     OLLAMA["ollama:11434<br/>Mistral LLM"]
