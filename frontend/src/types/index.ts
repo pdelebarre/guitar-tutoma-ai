@@ -1,9 +1,29 @@
+/** State of a background processing step (subtitles, metadata extraction). */
+export type ProcessingStatus = 'NONE' | 'PENDING' | 'RUNNING' | 'READY' | 'FAILED';
+
 export interface Tutorial {
   id: string;
   name: string;
   videoFilename: string;
+  /** Subtitles exist or can still be generated (false once generation failed). */
   hasSubtitle: boolean;
   hasTablature: boolean;
+  subtitleStatus?: ProcessingStatus;
+  metadataStatus?: ProcessingStatus;
+}
+
+export type JobType = 'SUBTITLES' | 'METADATA';
+
+export interface ProcessingJob {
+  id: number;
+  tutorialId: string;
+  type: JobType;
+  status: 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+  errorMessage: string | null;
+  attempts: number;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
 }
 
 export interface Comment {
@@ -11,7 +31,12 @@ export interface Comment {
   tutorialId: string;
   text: string;
   createdAt: string;
-  updatedAt?: string;
+  updatedAt?: string | null;
+  /** Author; null for comments written before accounts existed. */
+  userId?: number | null;
+  authorName?: string | null;
+  /** True when the signed-in user wrote this comment. */
+  editable?: boolean;
 }
 
 export interface Annotation {
@@ -138,4 +163,5 @@ export interface TutorialUploadResponse {
   videoFilename: string | null;
   pdfFilename: string | null;
   message: string;
+  jobs?: ProcessingJob[];
 }

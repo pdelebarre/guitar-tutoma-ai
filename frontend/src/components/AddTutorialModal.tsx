@@ -1,5 +1,8 @@
-import { useState, useRef } from 'react';
-import { createTutorial, uploadTutorialFiles, isAuthenticated } from '../services/api';
+import { useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { createTutorialWithFiles, errorMessage } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { keys } from '../hooks/queries';
 import './AddTutorialModal.css';
 
 interface AddTutorialModalProps {
@@ -7,20 +10,30 @@ interface AddTutorialModalProps {
   onSuccess: () => void;
 }
 
+const VIDEO_ACCEPT = '.mp4,.mkv,.webm,.avi,.mov,video/*';
+
+/** Turns "Beginner Chords" into "beginner-chords". */
+export function toTutorialId(text: string): string {
+  return text.trim().toLowerCase().replace(/\s+/g, '-');
+}
+
 export default function AddTutorialModal({ onClose, onSuccess }: AddTutorialModalProps) {
-  const [step, setStep] = useState<'create' | 'upload' | 'done'>('create');
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
   const [tutorialId, setTutorialId] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [pdfFile, setPdfFile] = useState<File | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const videoInputRef = useRef<HTMLInputElement>(null);
-  const pdfInputRef = useRef<HTMLInputElement>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
 
-  // Check authentication
-  if (!isAuthenticated()) {
+  const upload = useMutation({
+    mutationFn: (vars: { id: string; name?: string; video: File; pdf?: File }) =>
+      createTutorialWithFiles(vars.id, vars.name, vars.video, vars.pdf),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.tutorials }),
+  });
+  const loading = upload.isPending;
+
+  if (!user) {
     return (
       <div className="add-tutorial-overlay" onClick={onClose}>
         <div className="add-tutorial-modal" onClick={(e) => e.stopPropagation()}>
@@ -39,60 +52,24 @@ export default function AddTutorialModal({ onClose, onSuccess }: AddTutorialModa
     );
   }
 
-  async function handleCreate(e: React.FormEvent) {
+  function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setError(null);
+    setValidationError(null);
 
-    const id = tutorialId.trim().toLowerCase().replace(/\s+/g, '-');
+    const id = toTutorialId(tutorialId || displayName);
     if (!id) {
-      setError('Tutorial ID is required');
+      setValidationError('Tutorial ID is required');
       return;
     }
-    if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
-      setError('Tutorial ID can only contain letters, numbers, hyphens, and underscores');
+    if (!/^[a-zA-Z0-9_-]{1,100}$/.test(id)) {
+      setValidationError('Tutorial ID can only contain letters, numbers, hyphens, and underscores');
       return;
     }
-
-    setLoading(true);
-    try {
-      await createTutorial(id, displayName.trim() || undefined);
-      setTutorialId(id);
-      setSuccessMsg(`Tutorial "${displayName.trim() || id}" created!`);
-      setStep('upload');
-    } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError('Failed to create tutorial');
-      }
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleUpload(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-
-    if (!videoFile && !pdfFile) {
-      setError('Please select at least a video or PDF file');
+    if (!videoFile) {
+      setValidationError('Please select a video file');
       return;
     }
-
-    setLoading(true);
-    try {
-      const result = await uploadTutorialFiles(tutorialId, videoFile || undefined, pdfFile || undefined);
-      setSuccessMsg(result.message);
-      setStep('done');
-    } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError('Failed to upload files');
-      }
-    } finally {
-      setLoading(false);
-    }
+    upload.mutate({ id, name: displayName.trim() || undefined, video: videoFile, pdf: pdfFile ?? undefined });
   }
 
   function handleDone() {
@@ -106,6 +83,8 @@ export default function AddTutorialModal({ onClose, onSuccess }: AddTutorialModa
     }
   }
 
+  const error = validationError ?? (upload.error ? errorMessage(upload.error, 'Failed to add tutorial') : null);
+
   return (
     <div className="add-tutorial-overlay" onClick={handleOverlayClick}>
       <div className="add-tutorial-modal" onClick={(e) => e.stopPropagation()}>
@@ -117,26 +96,24 @@ export default function AddTutorialModal({ onClose, onSuccess }: AddTutorialModa
         </div>
 
         <div className="add-tutorial-modal__body">
-          {step === 'create' && (
-            <form onSubmit={handleCreate}>
-              <div className="add-tutorial-modal__field">
-                <label htmlFor="tutorial-id">Tutorial ID *</label>
-                <input
-                  id="tutorial-id"
-                  type="text"
-                  value={tutorialId}
-                  onChange={(e) => setTutorialId(e.target.value)}
-                  placeholder="e.g., my-new-lesson"
-                  required
-                  disabled={loading}
-                />
-                <p className="add-tutorial-modal__field-hint">
-                  Used as the directory name. Use hyphens for spaces (e.g., "beginner-chords")
-                </p>
+          {upload.isSuccess ? (
+            <>
+              <div className="add-tutorial-modal__success">✅ {upload.data.message}</div>
+              <p>Tutorial "{upload.data.displayName}" has been added.</p>
+              <p>
+                Subtitles{upload.data.pdfUploaded ? ' and song details from the PDF' : ''} are being
+                generated in the background; they will appear on the tutorial page when ready.
+              </p>
+              <div className="add-tutorial-modal__actions">
+                <button className="btn btn--primary" onClick={handleDone}>
+                  Done
+                </button>
               </div>
-
+            </>
+          ) : (
+            <form onSubmit={handleSubmit}>
               <div className="add-tutorial-modal__field">
-                <label htmlFor="tutorial-display-name">Display Name (optional)</label>
+                <label htmlFor="tutorial-display-name">Name</label>
                 <input
                   id="tutorial-display-name"
                   type="text"
@@ -147,39 +124,35 @@ export default function AddTutorialModal({ onClose, onSuccess }: AddTutorialModa
                 />
               </div>
 
-              {error && <div className="add-tutorial-modal__error">⚠️ {error}</div>}
-
-              <div className="add-tutorial-modal__actions">
-                <button type="button" className="btn btn--secondary" onClick={onClose} disabled={loading}>
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn--primary" disabled={loading}>
-                  {loading ? 'Creating…' : 'Create & Continue'}
-                </button>
+              <div className="add-tutorial-modal__field">
+                <label htmlFor="tutorial-id">Tutorial ID</label>
+                <input
+                  id="tutorial-id"
+                  type="text"
+                  value={tutorialId}
+                  onChange={(e) => setTutorialId(e.target.value)}
+                  placeholder={toTutorialId(displayName) || 'e.g., beginner-chords'}
+                  disabled={loading}
+                />
+                <p className="add-tutorial-modal__field-hint">
+                  Used as the folder name. Defaults to the name with hyphens for spaces.
+                </p>
               </div>
-            </form>
-          )}
-
-          {step === 'upload' && (
-            <form onSubmit={handleUpload}>
-              {successMsg && <div className="add-tutorial-modal__success">✅ {successMsg}</div>}
 
               <div className="add-tutorial-modal__field">
-                <label htmlFor="tutorial-video">Video File (mp4, mkv, webm, avi, mov)</label>
+                <label htmlFor="tutorial-video">Video file * (mp4, mkv, webm, avi, mov)</label>
                 <input
-                  ref={videoInputRef}
                   id="tutorial-video"
                   type="file"
-                  accept=".mp4,.mkv,.webm,.avi,.mov,video/*"
+                  accept={VIDEO_ACCEPT}
                   onChange={(e) => setVideoFile(e.target.files?.[0] || null)}
                   disabled={loading}
                 />
               </div>
 
               <div className="add-tutorial-modal__field">
-                <label htmlFor="tutorial-pdf">PDF File (tablature, lesson notes)</label>
+                <label htmlFor="tutorial-pdf">PDF file (tablature, lesson notes)</label>
                 <input
-                  ref={pdfInputRef}
                   id="tutorial-pdf"
                   type="file"
                   accept=".pdf,application/pdf"
@@ -188,30 +161,17 @@ export default function AddTutorialModal({ onClose, onSuccess }: AddTutorialModa
                 />
               </div>
 
-              {error && <div className="add-tutorial-modal__error">⚠️ {error}</div>}
+              {error && <div className="add-tutorial-modal__error" role="alert">⚠️ {error}</div>}
 
               <div className="add-tutorial-modal__actions">
                 <button type="button" className="btn btn--secondary" onClick={onClose} disabled={loading}>
                   Cancel
                 </button>
                 <button type="submit" className="btn btn--primary" disabled={loading}>
-                  {loading ? 'Uploading…' : 'Upload Files'}
+                  {loading ? 'Uploading…' : 'Add Tutorial'}
                 </button>
               </div>
             </form>
-          )}
-
-          {step === 'done' && (
-            <>
-              {successMsg && <div className="add-tutorial-modal__success">✅ {successMsg}</div>}
-              <p>Tutorial "{displayName || tutorialId}" has been created and files uploaded.</p>
-              <p>You can now view it in the library and upload a PDF for metadata extraction.</p>
-              <div className="add-tutorial-modal__actions">
-                <button className="btn btn--primary" onClick={handleDone}>
-                  Done
-                </button>
-              </div>
-            </>
           )}
         </div>
       </div>

@@ -1,12 +1,16 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import {
   getComments,
   createComment,
   updateComment,
   deleteComment,
+  ApiError,
   ValidationError,
 } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import type { Comment } from '../types';
+import ConfirmDialog from './ConfirmDialog';
 import './CommentPanel.css';
 
 const MAX_COMMENT_LENGTH = 500;
@@ -48,32 +52,6 @@ function getAvatarColor(id: number): string {
   return colors[id % colors.length];
 }
 
-// ─── Confirmation Dialog ────────────────────────────────────────────────
-
-interface ConfirmDialogProps {
-  message: string;
-  onConfirm: () => void;
-  onCancel: () => void;
-}
-
-function ConfirmDialog({ message, onConfirm, onCancel }: ConfirmDialogProps) {
-  return (
-    <div className="comment-panel__confirm-overlay" role="dialog" aria-modal="true" aria-label="Confirm deletion">
-      <div className="comment-panel__confirm-dialog">
-        <p className="comment-panel__confirm-message">{message}</p>
-        <div className="comment-panel__confirm-actions">
-          <button className="btn btn--danger" onClick={onConfirm} type="button">
-            Delete
-          </button>
-          <button className="btn" onClick={onCancel} type="button">
-            Cancel
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ─── Auto-resize textarea hook ──────────────────────────────────────────
 
 function useAutoResize(ref: React.RefObject<HTMLTextAreaElement | null>, value: string) {
@@ -88,6 +66,7 @@ function useAutoResize(ref: React.RefObject<HTMLTextAreaElement | null>, value: 
 // ─── Main Component ─────────────────────────────────────────────────────
 
 export default function CommentPanel({ tutorialId }: CommentPanelProps) {
+  const { user } = useAuth();
   const [comments, setComments] = useState<Comment[]>([]);
   const [loading, setLoading] = useState(true);
   const [newText, setNewText] = useState('');
@@ -115,9 +94,10 @@ export default function CommentPanel({ tutorialId }: CommentPanelProps) {
     }
   }, [tutorialId]);
 
+  // Reload when the user signs in or out: the "editable" flags depend on who asks.
   useEffect(() => {
     fetchComments();
-  }, [fetchComments]);
+  }, [fetchComments, user?.id]);
 
   const handleAdd = async () => {
     const trimmed = newText.trim();
@@ -134,8 +114,9 @@ export default function CommentPanel({ tutorialId }: CommentPanelProps) {
       setNewText('');
     } catch (err) {
       if (err instanceof ValidationError) {
-        const body = err.body as { error?: string };
-        setError(body.error || 'Validation error.');
+        setError(err.userMessage || 'Validation error.');
+      } else if (err instanceof ApiError && err.status === 403) {
+        setError('You can only change your own comments.');
       } else {
         setError('Failed to add comment.');
       }
@@ -185,8 +166,9 @@ export default function CommentPanel({ tutorialId }: CommentPanelProps) {
       setEditText('');
     } catch (err) {
       if (err instanceof ValidationError) {
-        const body = err.body as { error?: string };
-        setEditError(body.error || 'Validation error.');
+        setEditError(err.userMessage || 'Validation error.');
+      } else if (err instanceof ApiError && err.status === 403) {
+        setEditError('You can only change your own comments.');
       } else {
         setEditError('Failed to update comment.');
       }
@@ -219,6 +201,11 @@ export default function CommentPanel({ tutorialId }: CommentPanelProps) {
       <h3 className="comment-panel__title">Comments</h3>
 
       {/* Add comment form */}
+      {!user ? (
+        <p className="comment-panel__empty">
+          <Link to="/auth">Sign in</Link> to add a comment.
+        </p>
+      ) : (
       <div className="comment-panel__form">
         <textarea
           ref={textareaRef}
@@ -267,6 +254,7 @@ export default function CommentPanel({ tutorialId }: CommentPanelProps) {
           </div>
         </div>
       </div>
+      )}
 
       {/* Comments list */}
       {loading ? (
@@ -329,9 +317,12 @@ export default function CommentPanel({ tutorialId }: CommentPanelProps) {
                       style={{ backgroundColor: getAvatarColor(comment.id) }}
                       aria-hidden="true"
                     >
-                      {getInitials(comment.text)}
+                      {getInitials(comment.authorName || comment.text)}
                     </span>
                     <div className="comment-panel__content">
+                      {comment.authorName && (
+                        <span className="comment-panel__author">{comment.authorName}</span>
+                      )}
                       <p className="comment-panel__text">{comment.text}</p>
                       <span className="comment-panel__date" title={new Date(comment.createdAt).toLocaleString()}>
                         {formatDate(comment.createdAt)}
@@ -339,6 +330,7 @@ export default function CommentPanel({ tutorialId }: CommentPanelProps) {
                       </span>
                     </div>
                   </div>
+                  {comment.editable && (
                   <div className="comment-panel__actions">
                     <button
                       className="comment-panel__action-btn"
@@ -365,6 +357,7 @@ export default function CommentPanel({ tutorialId }: CommentPanelProps) {
                       </svg>
                     </button>
                   </div>
+                  )}
                 </>
               )}
             </li>
@@ -375,6 +368,7 @@ export default function CommentPanel({ tutorialId }: CommentPanelProps) {
       {/* Confirmation dialog */}
       {confirmDeleteId !== null && (
         <ConfirmDialog
+          classPrefix="comment-panel"
           message="Are you sure you want to delete this comment?"
           onConfirm={handleConfirmDelete}
           onCancel={handleCancelDelete}

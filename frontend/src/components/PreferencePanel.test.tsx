@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
+import { renderWithProviders, testUser } from '../test/utils';
 import userEvent from '@testing-library/user-event';
 import PreferencePanel from './PreferencePanel';
 import type { Preference } from '../types';
@@ -22,7 +23,7 @@ const samplePreference: Preference = {
 };
 
 function renderPreferencePanel(tutorialId = 't1') {
-  return render(<PreferencePanel tutorialId={tutorialId} />);
+  return renderWithProviders(<PreferencePanel tutorialId={tutorialId} />, { user: testUser });
 }
 
 describe('PreferencePanel', () => {

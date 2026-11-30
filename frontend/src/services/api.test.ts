@@ -27,8 +27,15 @@ import {
   NotFoundError,
   ValidationError,
   ServerError,
+  UnauthorizedError,
+  createTutorialWithFiles,
+  getCurrentUser,
+  onUnauthorized,
+  errorMessage,
 } from './api';
 import type { Tutorial, Comment, Annotation, Preference, Playlist } from '../types';
+
+const JSON_HEADERS = { 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/json' };
 
 // ─── Mock fetch globally ────────────────────────────────────────────────
 
@@ -162,7 +169,8 @@ describe('listTutorials', () => {
     const result = await listTutorials();
     expect(result).toEqual(tutorials);
     expect(mockFetch).toHaveBeenCalledWith('/api/tutorials', {
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 
@@ -189,7 +197,8 @@ describe('getTutorial', () => {
     const result = await getTutorial('t1');
     expect(result).toEqual(tutorial);
     expect(mockFetch).toHaveBeenCalledWith('/api/tutorials/t1', {
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 
@@ -197,7 +206,8 @@ describe('getTutorial', () => {
     mockFetch.mockResolvedValue(mockJsonResponse({}));
     await getTutorial('my tutorial');
     expect(mockFetch).toHaveBeenCalledWith('/api/tutorials/my%20tutorial', {
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 });
@@ -214,7 +224,8 @@ describe('getComments', () => {
     const result = await getComments('t1');
     expect(result).toEqual(comments);
     expect(mockFetch).toHaveBeenCalledWith('/api/tutorials/t1/comments', {
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 });
@@ -231,7 +242,8 @@ describe('createComment', () => {
     expect(mockFetch).toHaveBeenCalledWith('/api/tutorials/t1/comments', {
       method: 'POST',
       body: JSON.stringify({ text: 'Nice!' }),
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 
@@ -253,7 +265,8 @@ describe('updateComment', () => {
     expect(mockFetch).toHaveBeenCalledWith('/api/tutorials/t1/comments/1', {
       method: 'PUT',
       body: JSON.stringify({ text: 'Updated' }),
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 });
@@ -268,7 +281,8 @@ describe('deleteComment', () => {
     expect(result).toBeUndefined();
     expect(mockFetch).toHaveBeenCalledWith('/api/tutorials/t1/comments/1', {
       method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 });
@@ -288,7 +302,8 @@ describe('getAnnotations', () => {
     const result = await getAnnotations('t1');
     expect(result).toEqual(annotations);
     expect(mockFetch).toHaveBeenCalledWith('/api/tutorials/t1/annotations', {
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 });
@@ -309,7 +324,8 @@ describe('createAnnotation', () => {
     expect(mockFetch).toHaveBeenCalledWith('/api/tutorials/t1/annotations', {
       method: 'POST',
       body: JSON.stringify(input),
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 });
@@ -330,7 +346,8 @@ describe('updateAnnotation', () => {
     expect(mockFetch).toHaveBeenCalledWith('/api/tutorials/t1/annotations/1', {
       method: 'PUT',
       body: JSON.stringify(input),
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 });
@@ -344,7 +361,8 @@ describe('deleteAnnotation', () => {
     expect(result).toBeUndefined();
     expect(mockFetch).toHaveBeenCalledWith('/api/tutorials/t1/annotations/1', {
       method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 });
@@ -361,7 +379,8 @@ describe('getPreferences', () => {
     const result = await getPreferences('t1');
     expect(result).toEqual(pref);
     expect(mockFetch).toHaveBeenCalledWith('/api/tutorials/t1/preferences', {
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 });
@@ -379,7 +398,8 @@ describe('updatePreferences', () => {
     expect(mockFetch).toHaveBeenCalledWith('/api/tutorials/t1/preferences', {
       method: 'PUT',
       body: JSON.stringify(input),
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 });
@@ -396,7 +416,8 @@ describe('getPlaylists', () => {
     const result = await getPlaylists();
     expect(result).toEqual(playlists);
     expect(mockFetch).toHaveBeenCalledWith('/api/playlists', {
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 });
@@ -413,13 +434,14 @@ describe('createPlaylist', () => {
     expect(mockFetch).toHaveBeenCalledWith('/api/playlists', {
       method: 'POST',
       body: JSON.stringify({ name: 'New' }),
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 
   it('throws ValidationError on 400', async () => {
     mockFetch.mockResolvedValue(mockErrorResponse(400, 'Bad Request', { error: 'Name required' }));
-    await expect(createPlaylist('')).rejects.toThrow(ValidationError);
+    await expect(createPlaylist('x')).rejects.toThrow(ValidationError);
   });
 });
 
@@ -433,7 +455,8 @@ describe('getPlaylist', () => {
     const result = await getPlaylist(1);
     expect(result).toEqual(playlist);
     expect(mockFetch).toHaveBeenCalledWith('/api/playlists/1', {
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 
@@ -455,7 +478,8 @@ describe('updatePlaylistName', () => {
     expect(mockFetch).toHaveBeenCalledWith('/api/playlists/1', {
       method: 'PUT',
       body: JSON.stringify({ name: 'Renamed' }),
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 });
@@ -469,7 +493,8 @@ describe('deletePlaylist', () => {
     expect(result).toBeUndefined();
     expect(mockFetch).toHaveBeenCalledWith('/api/playlists/1', {
       method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 });
@@ -486,7 +511,8 @@ describe('addTutorialToPlaylist', () => {
     expect(mockFetch).toHaveBeenCalledWith('/api/playlists/1/tutorials', {
       method: 'POST',
       body: JSON.stringify({ tutorialId: 't1' }),
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 });
@@ -500,7 +526,8 @@ describe('removeTutorialFromPlaylist', () => {
     expect(result).toBeUndefined();
     expect(mockFetch).toHaveBeenCalledWith('/api/playlists/1/tutorials/t1', {
       method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 
@@ -509,7 +536,8 @@ describe('removeTutorialFromPlaylist', () => {
     await removeTutorialFromPlaylist(1, 'my tutorial');
     expect(mockFetch).toHaveBeenCalledWith('/api/playlists/1/tutorials/my%20tutorial', {
       method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 });
@@ -524,7 +552,8 @@ describe('reorderPlaylistTutorials', () => {
     expect(mockFetch).toHaveBeenCalledWith('/api/playlists/1/tutorials', {
       method: 'PUT',
       body: JSON.stringify({ tutorialIds: ['t2', 't1'] }),
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: JSON_HEADERS,
     });
   });
 });
@@ -561,5 +590,59 @@ describe('request error handling', () => {
     mockFetch.mockResolvedValue(mockNoContentResponse());
     const result = await deletePlaylist(1);
     expect(result).toBeUndefined();
+  });
+});
+
+// ─── Problem details, session expiry and uploads ────────────────────────
+
+describe('error messages', () => {
+  it('prefers the RFC 9457 detail, then the legacy error field', () => {
+    expect(new ApiError(409, 'Conflict', { detail: 'Already exists', error: 'x' }).userMessage).toBe('Already exists');
+    expect(new ApiError(400, 'Bad Request', { error: 'Legacy' }).userMessage).toBe('Legacy');
+    expect(new ApiError(500, 'Server Error', null).userMessage).toBe('Server Error');
+    expect(errorMessage(new Error('boom'))).toBe('boom');
+    expect(errorMessage('weird', 'fallback')).toBe('fallback');
+  });
+});
+
+describe('session handling', () => {
+  beforeEach(() => { mockFetch.mockReset(); });
+
+  it('notifies the listener and throws UnauthorizedError on 401', async () => {
+    const listener = vi.fn();
+    onUnauthorized(listener);
+    mockFetch.mockResolvedValue(mockErrorResponse(401, 'Unauthorized', { detail: 'Authentication required' }));
+    await expect(getPlaylists()).rejects.toThrow(UnauthorizedError);
+    expect(listener).toHaveBeenCalledOnce();
+    onUnauthorized(null);
+  });
+
+  it('getCurrentUser returns null when signed out', async () => {
+    mockFetch.mockResolvedValue(mockErrorResponse(401, 'Unauthorized', {}));
+    expect(await getCurrentUser()).toBeNull();
+  });
+
+  it('never stores the token in localStorage', () => {
+    expect(window.localStorage.setItem).not.toHaveBeenCalled();
+  });
+});
+
+describe('createTutorialWithFiles', () => {
+  beforeEach(() => { mockFetch.mockReset(); });
+
+  it('sends one multipart request and lets the browser set the content type', async () => {
+    mockFetch.mockResolvedValue(mockJsonResponse({ tutorialId: 'song', jobs: [] }, 201));
+    const video = new File(['v'], 'lesson.mp4', { type: 'video/mp4' });
+    await createTutorialWithFiles('song', 'Song', video);
+
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toBe('/api/tutorials');
+    expect(init.method).toBe('POST');
+    expect(init.headers).toEqual({ 'X-Requested-With': 'XMLHttpRequest' });
+    const form = init.body as FormData;
+    expect(form.get('tutorialId')).toBe('song');
+    expect(form.get('displayName')).toBe('Song');
+    expect(form.get('video')).toBeInstanceOf(File);
+    expect(form.get('pdf')).toBeNull();
   });
 });

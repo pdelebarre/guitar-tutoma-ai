@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import PlaylistManager from './PlaylistManager';
-import type { Playlist, Tutorial, PlaylistTutorial } from '../types';
+import type { Playlist, Tutorial } from '../types';
 
 // Mock the API module
 vi.mock('../services/api', () => ({
@@ -23,6 +23,9 @@ vi.mock('../services/api', () => ({
       super('Validation error');
       this.name = 'ValidationError';
       this.body = body;
+    }
+    get userMessage() {
+      return (this.body as { error?: string })?.error;
     }
   },
 }));
@@ -640,7 +643,7 @@ describe('PlaylistManager', () => {
         ],
       }); // after add
     mockListTutorials.mockResolvedValue(sampleTutorials);
-    mockAddTutorialToPlaylist.mockResolvedValue(undefined);
+    mockAddTutorialToPlaylist.mockResolvedValue(samplePlaylists[0]);
 
     renderPlaylistManager();
 

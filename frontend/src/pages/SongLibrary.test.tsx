@@ -1,14 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
 import SongLibrary from './SongLibrary';
 import type { Tutorial, Preference } from '../types';
 
 // Mock the API module
 vi.mock('../services/api', () => ({
   listTutorials: vi.fn(),
-  getPreferences: vi.fn(),
+  getMyPreferences: vi.fn(),
+  searchTutorials: vi.fn(),
 }));
 
 // Mock useNavigate
@@ -21,17 +21,14 @@ vi.mock('react-router-dom', async () => {
   };
 });
 
-import { listTutorials, getPreferences } from '../services/api';
+import { listTutorials, getMyPreferences } from '../services/api';
+import { renderWithProviders, testUser } from '../test/utils';
 
 const mockListTutorials = vi.mocked(listTutorials);
-const mockGetPreferences = vi.mocked(getPreferences);
+const mockGetMyPreferences = vi.mocked(getMyPreferences);
 
-function renderSongLibrary() {
-  return render(
-    <MemoryRouter>
-      <SongLibrary />
-    </MemoryRouter>
-  );
+function renderSongLibrary(signedIn = false) {
+  return renderWithProviders(<SongLibrary />, { user: signedIn ? testUser : null });
 }
 
 const sampleTutorials: Tutorial[] = [
@@ -96,7 +93,7 @@ describe('SongLibrary', () => {
 
   it('renders tutorial names in the table and cards', async () => {
     mockListTutorials.mockResolvedValue(sampleTutorials);
-    mockGetPreferences.mockRejectedValue(new Error('not found'));
+    mockGetMyPreferences.mockResolvedValue([]);
     renderSongLibrary();
 
     await waitFor(() => {
@@ -112,7 +109,7 @@ describe('SongLibrary', () => {
 
   it('renders subtitle availability icons correctly', async () => {
     mockListTutorials.mockResolvedValue(sampleTutorials);
-    mockGetPreferences.mockRejectedValue(new Error('not found'));
+    mockGetMyPreferences.mockResolvedValue([]);
     renderSongLibrary();
 
     await waitFor(() => {
@@ -132,7 +129,7 @@ describe('SongLibrary', () => {
 
   it('renders tablature availability icons correctly', async () => {
     mockListTutorials.mockResolvedValue(sampleTutorials);
-    mockGetPreferences.mockRejectedValue(new Error('not found'));
+    mockGetMyPreferences.mockResolvedValue([]);
     renderSongLibrary();
 
     await waitFor(() => {
@@ -152,11 +149,8 @@ describe('SongLibrary', () => {
 
   it('displays difficulty levels from preferences', async () => {
     mockListTutorials.mockResolvedValue(sampleTutorials);
-    mockGetPreferences.mockImplementation(async (id: string) => {
-      if (samplePreferences[id]) return samplePreferences[id];
-      throw new Error('not found');
-    });
-    renderSongLibrary();
+    mockGetMyPreferences.mockResolvedValue(Object.values(samplePreferences));
+    renderSongLibrary(true);
 
     await waitFor(() => {
       // Use getAllByText to avoid conflict with filter dropdown options
@@ -172,7 +166,7 @@ describe('SongLibrary', () => {
   it('navigates to tutorial detail on row click', async () => {
     const user = userEvent.setup();
     mockListTutorials.mockResolvedValue(sampleTutorials);
-    mockGetPreferences.mockRejectedValue(new Error('not found'));
+    mockGetMyPreferences.mockResolvedValue([]);
     renderSongLibrary();
 
     await waitFor(() => {
@@ -207,7 +201,7 @@ describe('SongLibrary', () => {
 
   it('renders table headers', async () => {
     mockListTutorials.mockResolvedValue(sampleTutorials);
-    mockGetPreferences.mockRejectedValue(new Error('not found'));
+    mockGetMyPreferences.mockResolvedValue([]);
     renderSongLibrary();
 
     await waitFor(() => {

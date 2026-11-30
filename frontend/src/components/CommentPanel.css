@@ -318,3 +318,10 @@
     padding: 1.25rem;
   }
 }
+
+.comment-panel__author {
+  display: block;
+  font-weight: 600;
+  font-size: 0.85rem;
+  margin-bottom: 2px;
+}

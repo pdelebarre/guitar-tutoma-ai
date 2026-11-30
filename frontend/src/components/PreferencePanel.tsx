@@ -1,5 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { getPreferences, updatePreferences } from '../services/api';
+import { keys } from '../hooks/queries';
 import type { Preference } from '../types';
 import './PreferencePanel.css';
 
@@ -18,6 +20,7 @@ export default function PreferencePanel({ tutorialId }: PreferencePanelProps) {
   const [saved, setSaved] = useState(false);
   const savingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     let cancelled = false;
@@ -68,6 +71,8 @@ export default function PreferencePanel({ tutorialId }: PreferencePanelProps) {
           difficultyLevel: newDifficulty,
           favorite: newFavorite,
         });
+        // The library shows these levels too
+        queryClient.invalidateQueries({ queryKey: keys.myPreferences });
 
         setSaved(true);
         savedTimerRef.current = setTimeout(() => {
@@ -82,7 +87,7 @@ export default function PreferencePanel({ tutorialId }: PreferencePanelProps) {
         setError('Failed to save preferences.');
       }
     },
-    [tutorialId]
+    [tutorialId, queryClient]
   );
 
   // Clean up timers on unmount

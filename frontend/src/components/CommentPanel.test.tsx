@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
+import { renderWithProviders, testUser } from '../test/utils';
 import userEvent from '@testing-library/user-event';
 import CommentPanel from './CommentPanel';
 import type { Comment } from '../types';
@@ -10,16 +11,23 @@ vi.mock('../services/api', () => ({
   createComment: vi.fn(),
   updateComment: vi.fn(),
   deleteComment: vi.fn(),
-  ValidationError: class ValidationError extends Error {
-    status = 400;
-    statusText = 'Bad Request';
-    body: unknown;
-    constructor(body: unknown) {
-      super('Validation error');
-      this.name = 'ValidationError';
-      this.body = body;
+  ...(() => {
+    class ApiError extends Error {
+      constructor(public status: number, public statusText: string, public body: unknown) {
+        super('API error');
+      }
+      get userMessage() {
+        return (this.body as { error?: string })?.error ?? this.statusText;
+      }
     }
-  },
+    class ValidationError extends ApiError {
+      constructor(body: unknown) {
+        super(400, 'Bad Request', body);
+        this.name = 'ValidationError';
+      }
+    }
+    return { ApiError, ValidationError };
+  })(),
 }));
 
 import {
@@ -39,20 +47,22 @@ const sampleComments: Comment[] = [
   {
     id: 1,
     tutorialId: 't1',
+    editable: true,
     text: 'Great lesson!',
     createdAt: '2024-01-15T10:30:00Z',
   },
   {
     id: 2,
     tutorialId: 't1',
+    editable: true,
     text: 'Very helpful, thanks!',
     createdAt: '2024-01-16T14:00:00Z',
     updatedAt: '2024-01-16T15:00:00Z',
   },
 ];
 
-function renderCommentPanel(tutorialId = 't1') {
-  return render(<CommentPanel tutorialId={tutorialId} />);
+function renderCommentPanel(tutorialId = 't1', signedIn = true) {
+  return renderWithProviders(<CommentPanel tutorialId={tutorialId} />, { user: signedIn ? testUser : null });
 }
 
 describe('CommentPanel', () => {
@@ -129,6 +139,7 @@ describe('CommentPanel', () => {
     const newComment: Comment = {
       id: 3,
       tutorialId: 't1',
+      editable: true,
       text: 'New comment',
       createdAt: '2024-02-01T00:00:00Z',
     };
@@ -177,7 +188,6 @@ describe('CommentPanel', () => {
   });
 
   it('prevents adding an empty comment', async () => {
-    const user = userEvent.setup();
     mockGetComments.mockResolvedValue([]);
 
     renderCommentPanel();
@@ -324,6 +334,7 @@ describe('CommentPanel', () => {
     const updated: Comment = {
       id: 1,
       tutorialId: 't1',
+      editable: true,
       text: 'Updated text',
       createdAt: '2024-01-15T10:30:00Z',
     };
@@ -540,6 +551,7 @@ describe('CommentPanel', () => {
     const newComment: Comment = {
       id: 3,
       tutorialId: 't1',
+      editable: true,
       text: 'Enter submit',
       createdAt: '2024-02-01T00:00:00Z',
     };
@@ -599,5 +611,28 @@ describe('CommentPanel', () => {
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(dialog).toHaveAttribute('aria-label', 'Confirm deletion');
+  });
+
+  it('shows a sign-in prompt and no edit controls when signed out', async () => {
+    mockGetComments.mockResolvedValue(sampleComments.map((c) => ({ ...c, editable: false })));
+    renderCommentPanel('t1', false);
+
+    await screen.findByText('Great lesson!');
+    expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('New comment text')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Edit comment')).not.toBeInTheDocument();
+  });
+
+  it("does not offer edit or delete on other people's comments", async () => {
+    mockGetComments.mockResolvedValue([
+      { id: 9, tutorialId: 't1', text: 'Not mine', createdAt: '2024-01-15T10:30:00Z',
+        authorName: 'Someone Else', editable: false },
+    ]);
+    renderCommentPanel();
+
+    await screen.findByText('Not mine');
+    expect(screen.getByText('Someone Else')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Edit comment')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Delete comment')).not.toBeInTheDocument();
   });
 });

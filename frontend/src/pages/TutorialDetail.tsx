@@ -1,28 +1,56 @@
 import { useEffect, useState, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { getTutorial, uploadPdf, getTutorialMetadata } from '../services/api';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { uploadTutorialFiles, retryJob, errorMessage } from '../services/api';
 import VideoPlayer from '../components/VideoPlayer';
 import TablatureViewer from '../components/TablatureViewer';
 import CommentPanel from '../components/CommentPanel';
 import PreferencePanel from '../components/PreferencePanel';
-import type { Tutorial, TutorialMetadata } from '../types';
+import MetadataTable from '../components/MetadataTable';
+import { useAuth } from '../context/AuthContext';
+import { keys, useMetadata, useTutorial } from '../hooks/queries';
+import type { JobType, ProcessingStatus } from '../types';
 import './TutorialDetail.css';
+
+const STATUS_TEXT: Partial<Record<ProcessingStatus, string>> = {
+  PENDING: 'Queued…',
+  RUNNING: 'Extracting song details from the PDF…',
+  FAILED: 'Extraction failed.',
+};
 
 export default function TutorialDetail() {
   const { id } = useParams<{ id: string }>();
-  const [tutorial, setTutorial] = useState<Tutorial | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const tutorialQuery = useTutorial(id);
+  const tutorial = tutorialQuery.data ?? null;
+  const loading = tutorialQuery.isPending && !!id;
+  const error = !id
+    ? 'No tutorial ID provided.'
+    : tutorialQuery.isError
+      ? 'Tutorial not found or failed to load.'
+      : null;
   const [videoFloating, setVideoFloating] = useState(false);
   const [activeSection, setActiveSection] = useState<string>('video');
-
-  // PDF upload state
-  const [metadata, setMetadata] = useState<TutorialMetadata | null>(null);
-  const [metadataLoading, setMetadataLoading] = useState(false);
-  const [metadataError, setMetadataError] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const metadataQuery = useMetadata(id ?? '', tutorial?.metadataStatus);
+  const metadata = metadataQuery.data ?? null;
+  const metadataLoading = metadataQuery.isPending;
+  const metadataError = metadataQuery.isError ? 'Failed to load metadata.' : null;
+
+  const refreshTutorial = () => queryClient.invalidateQueries({ queryKey: keys.tutorial(id ?? '') });
+
+  const uploadPdf = useMutation({
+    mutationFn: (file: File) => uploadTutorialFiles(id!, undefined, file),
+    onSuccess: refreshTutorial,
+  });
+  const retry = useMutation({
+    mutationFn: (type: JobType) => retryJob(id!, type),
+    onSuccess: refreshTutorial,
+  });
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const uploading = uploadPdf.isPending;
 
   // Track which section is visible for the sticky sub-nav
   useEffect(() => {
@@ -38,10 +66,10 @@ export default function TutorialDetail() {
       const scrollPos = window.scrollY + 120; // offset for sticky nav height
       let current = 'section-video';
 
-      for (const id of sectionIds) {
-        const el = document.getElementById(id);
+      for (const sectionId of sectionIds) {
+        const el = document.getElementById(sectionId);
         if (el && el.offsetTop <= scrollPos) {
-          current = id;
+          current = sectionId;
         }
       }
 
@@ -54,75 +82,7 @@ export default function TutorialDetail() {
     return () => window.removeEventListener('scroll', handleScroll);
   }, [tutorial]);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    async function fetchTutorial() {
-      if (!id) {
-        setError('No tutorial ID provided.');
-        setLoading(false);
-        return;
-      }
-
-      try {
-        setLoading(true);
-        setError(null);
-        const data = await getTutorial(id);
-        if (!cancelled) {
-          setTutorial(data);
-        }
-      } catch {
-        if (!cancelled) {
-          setError('Tutorial not found or failed to load.');
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    }
-
-    fetchTutorial();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [id]);
-
-  // Fetch existing metadata when tutorial loads
-  useEffect(() => {
-    if (!id) return;
-
-    let cancelled = false;
-
-    async function fetchMetadata() {
-      try {
-        setMetadataLoading(true);
-        setMetadataError(null);
-        const data = await getTutorialMetadata(id!);
-        if (!cancelled) {
-          setMetadata(data);
-        }
-      } catch {
-        // Metadata may not exist yet — that's fine
-        if (!cancelled) {
-          setMetadata(null);
-        }
-      } finally {
-        if (!cancelled) {
-          setMetadataLoading(false);
-        }
-      }
-    }
-
-    fetchMetadata();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [id]);
-
-  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+  function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file || !id) return;
 
@@ -130,22 +90,14 @@ export default function TutorialDetail() {
       setUploadError('Please select a PDF file.');
       return;
     }
-
-    try {
-      setUploading(true);
-      setUploadError(null);
-      const result = await uploadPdf(id, file);
-      setMetadata(result);
-    } catch (err) {
-      setUploadError('Failed to upload PDF. Please try again.');
-      console.error('PDF upload failed:', err);
-    } finally {
-      setUploading(false);
-      // Reset file input so the same file can be re-selected
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
-    }
+    setUploadError(null);
+    uploadPdf.mutate(file, {
+      onError: (err) => setUploadError(errorMessage(err, 'Failed to upload PDF. Please try again.')),
+      onSettled: () => {
+        // Reset file input so the same file can be re-selected
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      },
+    });
   }
 
   if (loading) {
@@ -195,7 +147,7 @@ export default function TutorialDetail() {
     ...(tutorial.hasTablature ? [{ id: 'section-tablature' as const, label: 'Tablature' as const }] : []),
     { id: 'section-metadata', label: 'Metadata' },
     { id: 'section-comments', label: 'Comments' },
-    { id: 'section-preferences', label: 'Preferences' },
+    ...(user ? [{ id: 'section-preferences', label: 'Preferences' }] : []),
   ];
 
   function scrollToSection(sectionId: string) {
@@ -233,7 +185,7 @@ export default function TutorialDetail() {
         <section id="section-video" className={videoSectionClass}>
           <div className="tutorial-detail__section-header">
             <h3 className="tutorial-detail__section-title">Video</h3>
-            {tutorial.hasSubtitle && (
+            {tutorial.subtitleStatus === 'READY' && (
               <span className="tutorial-detail__section-badge">Subtitles available</span>
             )}
             {tutorial.hasTablature && (
@@ -248,6 +200,23 @@ export default function TutorialDetail() {
             )}
           </div>
           <VideoPlayer tutorialId={tutorial.id} hasSubtitle={tutorial.hasSubtitle} />
+          {tutorial.subtitleStatus === 'FAILED' && (
+            <p className="tutorial-detail__metadata-error" role="status">
+              Subtitle generation failed.
+              {user && (
+                <>
+                  {' '}
+                  <button
+                    className="btn btn--secondary"
+                    onClick={() => retry.mutate('SUBTITLES')}
+                    disabled={retry.isPending}
+                  >
+                    Retry
+                  </button>
+                </>
+              )}
+            </p>
+          )}
         </section>
 
         {tutorial.hasTablature && (
@@ -268,34 +237,52 @@ export default function TutorialDetail() {
             <h3 className="tutorial-detail__section-title">PDF Metadata</h3>
           </div>
 
-          {/* PDF Upload */}
-          <div className="tutorial-detail__pdf-upload">
-            <p className="tutorial-detail__pdf-upload-description">
-              Upload a PDF tutorial (tablature, lesson notes, etc.) to automatically extract structured metadata
-              using Mistral AI.
-            </p>
-            <div className="tutorial-detail__pdf-upload-controls">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".pdf,application/pdf"
-                onChange={handleFileUpload}
-                disabled={uploading}
-                className="tutorial-detail__pdf-input"
-                id="pdf-upload-input"
-              />
-              <label htmlFor="pdf-upload-input" className="btn btn--secondary">
-                {uploading ? 'Uploading & Extracting…' : 'Choose PDF'}
-              </label>
-            </div>
-            {uploadError && (
-              <p className="tutorial-detail__upload-error" role="alert">
-                ⚠️ {uploadError}
+          {user && (
+            <div className="tutorial-detail__pdf-upload">
+              <p className="tutorial-detail__pdf-upload-description">
+                {tutorial.hasTablature ? 'Replace the' : 'Upload a'} PDF tutorial (tablature, lesson notes, etc.)
+                to extract song details (title, tuning, key, difficulty…) automatically.
               </p>
-            )}
-          </div>
+              <div className="tutorial-detail__pdf-upload-controls">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".pdf,application/pdf"
+                  onChange={handleFileUpload}
+                  disabled={uploading}
+                  className="tutorial-detail__pdf-input"
+                  id="pdf-upload-input"
+                />
+                <label htmlFor="pdf-upload-input" className="btn btn--secondary">
+                  {uploading ? 'Uploading…' : 'Choose PDF'}
+                </label>
+              </div>
+              {uploadError && (
+                <p className="tutorial-detail__upload-error" role="alert">
+                  ⚠️ {uploadError}
+                </p>
+              )}
+            </div>
+          )}
 
-          {/* Extracted Metadata Display */}
+          {tutorial.metadataStatus && STATUS_TEXT[tutorial.metadataStatus] && (
+            <p className="tutorial-detail__metadata-loading" role="status">
+              {STATUS_TEXT[tutorial.metadataStatus]}
+              {tutorial.metadataStatus === 'FAILED' && user && tutorial.hasTablature && (
+                <>
+                  {' '}
+                  <button
+                    className="btn btn--secondary"
+                    onClick={() => retry.mutate('METADATA')}
+                    disabled={retry.isPending}
+                  >
+                    Retry
+                  </button>
+                </>
+              )}
+            </p>
+          )}
+
           <div className="tutorial-detail__metadata-display">
             {metadataLoading && (
               <p className="tutorial-detail__metadata-loading">Loading metadata…</p>
@@ -305,61 +292,10 @@ export default function TutorialDetail() {
                 ⚠️ {metadataError}
               </p>
             )}
-            {!metadataLoading && !metadataError && metadata && (
-              <table className="tutorial-detail__metadata-table">
-                <tbody>
-                  {metadata.title && (
-                    <tr>
-                      <td className="tutorial-detail__metadata-label">Title</td>
-                      <td className="tutorial-detail__metadata-value">{metadata.title}</td>
-                    </tr>
-                  )}
-                  {metadata.tuning && (
-                    <tr>
-                      <td className="tutorial-detail__metadata-label">Tuning</td>
-                      <td className="tutorial-detail__metadata-value">{metadata.tuning}</td>
-                    </tr>
-                  )}
-                  {metadata.musicalKey && (
-                    <tr>
-                      <td className="tutorial-detail__metadata-label">Key</td>
-                      <td className="tutorial-detail__metadata-value">{metadata.musicalKey}</td>
-                    </tr>
-                  )}
-                  {metadata.difficulty && (
-                    <tr>
-                      <td className="tutorial-detail__metadata-label">Difficulty</td>
-                      <td className="tutorial-detail__metadata-value">
-                        <span className={`level-badge level-${metadata.difficulty.toLowerCase()}`}>
-                          {metadata.difficulty}
-                        </span>
-                      </td>
-                    </tr>
-                  )}
-                  {metadata.techniques && (
-                    <tr>
-                      <td className="tutorial-detail__metadata-label">Techniques</td>
-                      <td className="tutorial-detail__metadata-value">
-                        {metadata.techniques.split(',').map((t, i) => (
-                          <span key={i} className="tutorial-detail__technique-tag">
-                            {t.trim()}
-                          </span>
-                        ))}
-                      </td>
-                    </tr>
-                  )}
-                  {metadata.genre && (
-                    <tr>
-                      <td className="tutorial-detail__metadata-label">Genre</td>
-                      <td className="tutorial-detail__metadata-value">{metadata.genre}</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            )}
+            {!metadataLoading && !metadataError && metadata && <MetadataTable metadata={metadata} />}
             {!metadataLoading && !metadataError && !metadata && (
               <p className="tutorial-detail__metadata-empty">
-                No metadata extracted yet. Upload a PDF above to get started.
+                No metadata extracted yet.{user && ' Upload a PDF above to get started.'}
               </p>
             )}
           </div>
@@ -369,9 +305,11 @@ export default function TutorialDetail() {
           <CommentPanel tutorialId={tutorial.id} />
         </section>
 
-        <section id="section-preferences" className="tutorial-detail__section tutorial-detail__preferences-section">
-          <PreferencePanel tutorialId={tutorial.id} />
-        </section>
+        {user && (
+          <section id="section-preferences" className="tutorial-detail__section tutorial-detail__preferences-section">
+            <PreferencePanel tutorialId={tutorial.id} />
+          </section>
+        )}
       </div>
     </div>
   );
