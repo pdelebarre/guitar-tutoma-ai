@@ -158,7 +158,7 @@ The runtime image includes:
 ### 5.2 Frontend ([`frontend/nginx.conf`](../frontend/nginx.conf:1))
 
 - Built with Vite into static files
-- Served by nginx on port 80
+- Served by unprivileged nginx (non-root) on container port 8080, published on `FRONTEND_PORT` (3000)
 - API requests proxied to `backend:8080`
 - SPA routing: all non-file routes serve `index.html`
 - Static assets cached with 1-year expiry
@@ -208,7 +208,7 @@ The [`docker-compose.yml`](../docker-compose.yml:52) already includes GPU device
 graph TD
   subgraph "Production Server"
     subgraph "Docker Compose"
-      FRONTEND["frontend:80"]
+      FRONTEND["frontend:8080"]
       BACKEND["backend:8080"]
       DB[("db:5432")]
       OLLAMA["ollama:11434"]
