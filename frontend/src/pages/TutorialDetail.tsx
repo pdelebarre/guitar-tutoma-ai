@@ -8,7 +8,7 @@ import CommentPanel from '../components/CommentPanel';
 import PreferencePanel from '../components/PreferencePanel';
 import MetadataTable from '../components/MetadataTable';
 import { useAuth } from '../context/AuthContext';
-import { keys, useMetadata, useTutorial } from '../hooks/queries';
+import { keys, useJobs, useMetadata, useTutorial } from '../hooks/queries';
 import type { JobType, ProcessingStatus } from '../types';
 import './TutorialDetail.css';
 
@@ -36,7 +36,12 @@ export default function TutorialDetail() {
 
   const metadataQuery = useMetadata(id ?? '', tutorial?.metadataStatus);
   const metadata = metadataQuery.data ?? null;
-  const metadataLoading = metadataQuery.isPending;
+  // A disabled query stays "pending" forever; only show loading while it really fetches.
+  const metadataLoading = metadataQuery.isLoading;
+  const anyFailed = tutorial?.metadataStatus === 'FAILED' || tutorial?.subtitleStatus === 'FAILED';
+  const jobsQuery = useJobs(id ?? '', !!id && anyFailed);
+  const lastError = (type: JobType) =>
+    jobsQuery.data?.find((j) => j.type === type)?.errorMessage ?? null;
   const metadataError = metadataQuery.isError ? 'Failed to load metadata.' : null;
 
   const refreshTutorial = () => queryClient.invalidateQueries({ queryKey: keys.tutorial(id ?? '') });
@@ -203,6 +208,9 @@ export default function TutorialDetail() {
           {tutorial.subtitleStatus === 'FAILED' && (
             <p className="tutorial-detail__metadata-error" role="status">
               Subtitle generation failed.
+              {lastError('SUBTITLES') && (
+                <span className="tutorial-detail__job-error"> {lastError('SUBTITLES')}</span>
+              )}
               {user && (
                 <>
                   {' '}
@@ -268,6 +276,9 @@ export default function TutorialDetail() {
           {tutorial.metadataStatus && STATUS_TEXT[tutorial.metadataStatus] && (
             <p className="tutorial-detail__metadata-loading" role="status">
               {STATUS_TEXT[tutorial.metadataStatus]}
+              {tutorial.metadataStatus === 'FAILED' && lastError('METADATA') && (
+                <span className="tutorial-detail__job-error"> {lastError('METADATA')}</span>
+              )}
               {tutorial.metadataStatus === 'FAILED' && user && tutorial.hasTablature && (
                 <>
                   {' '}

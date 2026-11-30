@@ -42,10 +42,16 @@ export function useTutorial(id: string | undefined) {
   });
 }
 
-/** Extracted metadata, or null when none has been extracted yet. */
+/**
+ * Extracted metadata, or null when there is none. Only asks the server once the
+ * tutorial reports metadata as READY (or FAILED, where an earlier run may have
+ * succeeded), so the page doesn't trigger 404s while nothing has been extracted.
+ */
 export function useMetadata(id: string, metadataStatus?: ProcessingStatus) {
+  const mayExist = metadataStatus === 'READY' || metadataStatus === 'FAILED';
   return useQuery({
     queryKey: [...keys.metadata(id), metadataStatus],
+    enabled: mayExist,
     queryFn: async () => {
       try {
         return await api.getTutorialMetadata(id);
@@ -55,6 +61,11 @@ export function useMetadata(id: string, metadataStatus?: ProcessingStatus) {
       }
     },
   });
+}
+
+/** Background jobs of a tutorial, newest first. */
+export function useJobs(id: string, enabled: boolean) {
+  return useQuery({ queryKey: [...keys.jobs(id)], queryFn: () => api.getJobs(id), enabled });
 }
 
 /** The signed-in user's preferences for every tutorial, keyed by tutorial id. */

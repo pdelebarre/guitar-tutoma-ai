@@ -492,3 +492,10 @@
   background-color: var(--color-bg-tertiary);
   color: var(--color-text-tertiary);
 }
+
+.tutorial-detail__job-error {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

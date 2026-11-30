@@ -46,12 +46,15 @@ vi.mock('../services/api', async (importOriginal) => ({
   getTutorial: vi.fn().mockReturnValue(new Promise(() => {})),
   getTutorialMetadata: vi.fn().mockResolvedValue(null),
   retryJob: vi.fn(),
+  getJobs: vi.fn().mockResolvedValue([]),
 }));
 
-import { getTutorial, retryJob } from '../services/api';
+import { getTutorial, retryJob, getJobs, getTutorialMetadata } from '../services/api';
 
 const mockGetTutorial = vi.mocked(getTutorial);
 const mockRetryJob = vi.mocked(retryJob);
+const mockGetJobs = vi.mocked(getJobs);
+const mockGetMetadata = vi.mocked(getTutorialMetadata);
 
 const sampleTutorial: Tutorial = {
   id: 'stairway-to-heaven',
@@ -290,6 +293,27 @@ describe('TutorialDetail', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Retry' }));
     expect(mockRetryJob).toHaveBeenCalledWith('stairway-to-heaven', 'METADATA');
+  });
+
+  it('shows why the last metadata extraction failed', async () => {
+    mockGetTutorial.mockResolvedValue({ ...sampleTutorial, metadataStatus: 'FAILED' });
+    mockGetJobs.mockResolvedValue([
+      { id: 2, tutorialId: 'stairway-to-heaven', type: 'METADATA', status: 'FAILED',
+        errorMessage: 'The PDF contains no extractable text', attempts: 1,
+        createdAt: '', startedAt: null, finishedAt: null },
+    ]);
+    renderTutorialDetail();
+
+    expect(await screen.findByText(/The PDF contains no extractable text/)).toBeInTheDocument();
+  });
+
+  it('does not request metadata before any has been extracted', async () => {
+    mockGetTutorial.mockResolvedValue({ ...sampleTutorial, metadataStatus: 'RUNNING' });
+    renderTutorialDetail();
+
+    expect(await screen.findByText('Extracting song details from the PDF…')).toBeInTheDocument();
+    expect(mockGetMetadata).not.toHaveBeenCalled();
+    expect(screen.queryByText('Loading metadata…')).not.toBeInTheDocument();
   });
 
   it('scrolls to section when sub-nav button is clicked', async () => {
